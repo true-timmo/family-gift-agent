@@ -37,18 +37,24 @@ class SmtpSettings:
         )
 
 
+# Spracherkennung (Deutsch & Englisch, günstig und schnell); SPEECH_MODELS in der .env überschreibt das
+SPEECH_MODELS = ("openai/whisper-large-v3-turbo", "mistralai/voxtral-mini-transcribe-3-0")
+
+
 @dataclass(frozen=True)
 class LlmSettings:
     api_key: str = ""
     model: str = ""
     fallback_models: tuple[str, ...] = ()
     vision_models: tuple[str, ...] = ()     # optional für Nachrichten mit Foto; leer = MODEL/FALLBACK_MODELS
+    speech_models: tuple[str, ...] = SPEECH_MODELS   # Spracheingabe; der Reihe nach probiert
     base_url: str = "https://openrouter.ai/api/v1"
 
     @classmethod
     def from_env(cls) -> "LlmSettings":
         return cls(api_key=_env("OPENROUTER_API_KEY"), model=_env("MODEL"),
-                   fallback_models=_env_list("FALLBACK_MODELS"), vision_models=_env_list("VISION_MODELS"))
+                   fallback_models=_env_list("FALLBACK_MODELS"), vision_models=_env_list("VISION_MODELS"),
+                   speech_models=_env_list("SPEECH_MODELS") or SPEECH_MODELS)
 
 
 @dataclass(frozen=True)

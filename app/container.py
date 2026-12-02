@@ -5,10 +5,13 @@ Mailversand oder Benachrichtigungen aus.
 """
 import logging
 
+import httpx
+
 from openai import AsyncOpenAI
 
 from .agent import ChatAgent, SystemPrompt, ToolRegistry
 from .agent.privacy import Pseudonymizer
+from .agent.speech import Transcriber
 from .config import Settings
 from .domain.notifications import Notifier
 from .mail import BackgroundMailNotifier, ConsoleTransport, Mailer, MailTransport, SmtpTransport
@@ -24,7 +27,8 @@ log = logging.getLogger("uvicorn.error")
 
 class Container:
     def __init__(self, settings: Settings, *, database: Database | None = None, notifier: Notifier | None = None,
-                 mail_transport: MailTransport | None = None, llm_client: AsyncOpenAI | None = None):
+                 mail_transport: MailTransport | None = None, llm_client: AsyncOpenAI | None = None,
+                 speech_client: httpx.AsyncClient | None = None):
         self.settings = settings
         db = self.database = database or Database(settings.db_path)
 
@@ -69,3 +73,4 @@ class Container:
         self.agent = ChatAgent(llm_client or ChatAgent.client_for(settings.llm), settings.llm, self.tools,
                                self.chat_history, SystemPrompt(self.family, self.relations, self.admins),
                                privacy=lambda: Pseudonymizer(self.family.persons()))
+        self.speech = Transcriber(speech_client or Transcriber.client_for(settings.llm), settings.llm.speech_models)

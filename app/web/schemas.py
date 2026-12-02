@@ -2,6 +2,7 @@
 from pydantic import BaseModel, Field, model_validator
 
 from ..agent.images import MAX_DATA_URL
+from ..agent.speech import MAX_DATA_URL as MAX_AUDIO_URL
 
 
 class NameIn(BaseModel):
@@ -37,6 +38,10 @@ class TokenIn(BaseModel):
 
 class InvitationIn(NameIn):
     email: str = Field(max_length=200)
+
+
+class TranscribeIn(BaseModel):
+    audio: str = Field(max_length=MAX_AUDIO_URL)   # data:-URL der Aufnahme
 
 
 class ChatIn(BaseModel):

@@ -5,6 +5,7 @@ import { render } from "lit-html";
 import { tableLayoutFor } from "../markdown.ts";
 import { shrinkPhoto } from "../photo.ts";
 import { View } from "../view.ts";
+import { blobToDataUrl, canRecord, formatDuration, microphoneError, MIN_SECONDS, VoiceRecorder } from "../voice.ts";
 import { type Attachment, attachmentTemplate, type Message, messagesTemplate } from "./chat.templates.ts";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -26,12 +27,18 @@ export interface ChatElements {
   photoButton: HTMLButtonElement;
   photoInput: HTMLInputElement;
   attachment: HTMLElement;
+  micButton: HTMLButtonElement;
+  voiceStatus: HTMLElement;
 }
+
+type Voice = "idle" | "recording" | "working";
 
 export class ChatView extends View<ChatState> {
   private readonly api: Api;
   private readonly el: ChatElements;
   private attachment: Attachment = null;
+  private readonly recorder = new VoiceRecorder();
+  private voice: Voice = "idle";
 
   constructor(el: ChatElements, api: Api) {
     super(el.messages, { messages: [] });
@@ -46,6 +53,9 @@ export class ChatView extends View<ChatState> {
       el.photoInput.value = "";      // dasselbe Foto lässt sich so erneut auswählen
       if (file) void this.attach(file);
     });
+    // Spracheingabe: einmal tippen = Aufnahme starten, nochmal tippen = fertig
+    el.micButton.hidden = !canRecord();
+    el.micButton.addEventListener("click", () => void this.toggleRecording());
     el.input.addEventListener("keydown", (e) => {
       // Enter sendet am Computer; auf dem Handy (Touch) gibt Enter eine neue Zeile
       if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
@@ -98,21 +108,80 @@ export class ChatView extends View<ChatState> {
     }
   }
 
+  private async toggleRecording(): Promise<void> {
+    if (this.voice === "working") return;
+    if (this.voice === "recording") return this.finishRecording();
+    this.setVoice("recording");
+    const status = (seconds: number) =>
+      this.showVoiceStatus(`● Aufnahme ${formatDuration(seconds)} – zum Beenden nochmal tippen`);
+    status(0);
+    try {
+      await this.recorder.start(status, () => void this.finishRecording());
+    } catch (e) {
+      this.setVoice("idle");
+      this.showVoiceStatus(microphoneError(e), true);
+    }
+  }
+
+  private async finishRecording(): Promise<void> {
+    if (this.voice !== "recording") return;
+    this.setVoice("working");
+    this.showVoiceStatus("Wird in Text umgewandelt …");
+    const recording = await this.recorder.stop();
+    try {
+      if (!recording || recording.seconds < MIN_SECONDS) {
+        throw new ApiError(0, "Zum Sprechen aufs Mikrofon tippen, sprechen und dann nochmal tippen.");
+      }
+      const { text } = await this.api.transcribe(await blobToDataUrl(recording.blob));
+      const draft = this.el.input.value.trim();
+      this.el.input.value = draft ? `${draft} ${text}` : text;
+      this.fitInput();
+      this.showVoiceStatus("");
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) {
+        this.showVoiceStatus(e instanceof ApiError ? e.message : "Die Aufnahme ließ sich nicht verarbeiten.", true);
+      }
+    }
+    this.setVoice("idle");
+  }
+
+  private setVoice(voice: Voice): void {
+    this.voice = voice;
+    const button = this.el.micButton;
+    button.classList.toggle("recording", voice === "recording");
+    button.disabled = voice === "working";
+    button.setAttribute("aria-pressed", String(voice === "recording"));
+    button.setAttribute("aria-label", voice === "recording" ? "Aufnahme beenden" : "Spracheingabe");
+    this.updateSend();
+  }
+
+  private showVoiceStatus(text: string, error = false): void {
+    this.el.voiceStatus.hidden = !text;
+    this.el.voiceStatus.textContent = text;
+    this.el.voiceStatus.classList.toggle("error", error);
+  }
+
+  private updateSend(): void {
+    this.el.send.disabled = this.attachment?.state === "loading" || this.voice !== "idle";
+  }
+
   private setAttachment(attachment: Attachment): void {
     this.attachment = attachment;
     this.el.attachment.hidden = !attachment;
-    this.el.send.disabled = attachment?.state === "loading";
+    this.updateSend();
     render(attachmentTemplate(attachment, () => this.setAttachment(null)), this.el.attachment);
     if (attachment?.state === "ready") this.el.input.focus();
   }
 
   private async send(): Promise<void> {
     const text = this.el.input.value.trim();
+    if (this.voice !== "idle") return;
     if (this.attachment && this.attachment.state !== "ready") return;
     const photo = this.attachment?.url;
     if (!text && !photo) return;
     this.setDraft("");
     this.setAttachment(null);
+    this.showVoiceStatus("");
     this.el.send.disabled = true;
 
     const reply: Message = { role: "assistant", text: "", typing: true, tables: tableLayoutFor(text) };
@@ -141,7 +210,7 @@ export class ChatView extends View<ChatState> {
       meta: [...tools, model].filter(Boolean).join(" · "),
     });
     show();
-    this.el.send.disabled = false;
+    this.updateSend();
     this.el.input.focus();
   }
 
