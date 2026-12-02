@@ -103,8 +103,8 @@ export class Api {
   clearChat() { return this.post<{ ok: boolean }>("/api/chat/clear"); }
 
   /** Antwort des Assistenten als Folge von Ereignissen (Server-Sent Events). */
-  async *chat(message: string): AsyncGenerator<ChatEvent> {
-    const res = await this.request("/api/chat", { message });
+  async *chat(message: string, image?: string): AsyncGenerator<ChatEvent> {
+    const res = await this.request("/api/chat", image ? { message, image } : { message });
     if (!res.body) throw new ApiError(res.status, "Keine Antwort vom Server.");
     const reader = res.body.getReader();
     const decoder = new TextDecoder();

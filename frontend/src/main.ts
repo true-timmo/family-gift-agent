@@ -18,6 +18,9 @@ class App {
     form: byId<HTMLFormElement>("chat-form"),
     input: byId<HTMLTextAreaElement>("input"),
     send: byId<HTMLButtonElement>("send"),
+    photoButton: byId<HTMLButtonElement>("photo-btn"),
+    photoInput: byId<HTMLInputElement>("photo-input"),
+    attachment: byId("attachment"),
   }, this.api);
   private readonly family = new FamilyPanel(byId("family-drawer"), byId("family"),
     [byId<HTMLButtonElement>("family-btn"), byId<HTMLButtonElement>("family-handle")], this.api,

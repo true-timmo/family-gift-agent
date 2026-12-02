@@ -1,5 +1,7 @@
 """Eingaben der API. Längenbegrenzungen hier; inhaltliche Prüfung in domain.values und den Services."""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from ..agent.images import MAX_DATA_URL
 
 
 class NameIn(BaseModel):
@@ -38,4 +40,11 @@ class InvitationIn(NameIn):
 
 
 class ChatIn(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
+    message: str = Field(default="", max_length=2000)
+    image: str | None = Field(default=None, max_length=MAX_DATA_URL)   # data:-URL, nur für das Sprachmodell
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "ChatIn":
+        if not self.message.strip() and not self.image:
+            raise ValueError("Bitte eine Nachricht schreiben oder ein Foto anhängen.")
+        return self

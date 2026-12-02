@@ -9,11 +9,15 @@ from openai import AsyncOpenAI
 from ..config import LlmSettings
 from ..domain.models import Actor
 from ..storage import ChatRepository
+from .images import ChatImage
 from .privacy import Pseudonymizer
 from .prompts import SystemPrompt
 from .tools import ToolRegistry
 
 log = logging.getLogger("uvicorn.error")
+
+PHOTO_MARK = "📷"                 # steht im Verlauf statt des Fotos – gespeichert wird nur der Text
+PHOTO_ONLY = "(Foto ohne Text)"
 
 Event = dict   # {"type": "text" | "tool" | "model" | "error" | "done", …} – so geht es per SSE an die Oberfläche
 
@@ -81,23 +85,28 @@ class ChatAgent:
             timeout=90,
         )
 
-    async def reply(self, actor: Actor, text: str) -> AsyncIterator[Event]:
-        """Verarbeitet eine Nachricht und liefert Ereignisse: text / tool / model / error / done.
+    async def reply(self, actor: Actor, text: str, image: ChatImage | None = None) -> AsyncIterator[Event]:
+        """Verarbeitet eine Nachricht (optional mit Foto) und liefert Ereignisse: text / tool / model / error / done.
 
-        Ans Modell geht alles pseudonymisiert (siehe privacy.py); Nutzer und Verlauf sehen Klartext.
+        Ans Modell geht aller Text pseudonymisiert (siehe privacy.py); Nutzer und Verlauf sehen Klartext.
+        Ein Foto geht unverändert ans Modell, wird aber nirgends gespeichert.
         """
         privacy = self._privacy()
         system = f"{self._system_prompt.for_actor(actor)}\n\n{privacy.instructions}"
+        content: str | list[dict] = privacy.mask(text)
+        if image:
+            content = [{"type": "text", "text": f"{PHOTO_MARK} {content or PHOTO_ONLY}"}, image.content_part()]
         messages = [{"role": "system", "content": privacy.mask(system)},
                     *({"role": m["role"], "content": privacy.mask(m["content"])} for m in self._history.recent(actor.id)),
-                    {"role": "user", "content": privacy.mask(text)}]
-        self._history.add(actor.id, "user", text)
+                    {"role": "user", "content": content}]
+        self._history.add(actor.id, "user", f"{PHOTO_MARK} {text}".strip() if image else text)
+        model, fallbacks = self._models(with_image=image is not None)
 
         answer = ""
         for _ in range(self.MAX_TOOL_ROUNDS):
             round_, unmasker = _Round(), privacy.stream()
             try:
-                async for delta in self._stream(messages, round_):
+                async for delta in self._stream(messages, round_, model, fallbacks):
                     if shown := unmasker.feed(delta):
                         answer += shown
                         yield {"type": "text", "text": shown}
@@ -127,22 +136,30 @@ class ChatAgent:
             self._history.add(actor.id, "assistant", answer.strip())
         yield {"type": "done"}
 
-    def _routing(self) -> dict:
+    def _models(self, with_image: bool) -> tuple[str, tuple[str, ...]]:
+        """Hauptmodell und Ausweichmodelle – mit Foto die VISION_MODELS, falls eingestellt."""
+        if with_image and self._settings.vision_models:
+            return self._settings.vision_models[0], self._settings.vision_models[1:]
+        return self._settings.model, self._settings.fallback_models
+
+    @staticmethod
+    def _routing(model: str, fallbacks: tuple[str, ...]) -> dict:
         """OpenRouter-Optionen: nur Anbieter, die Anfragen weder speichern noch zum Training nutzen;
         bei Überlastung oder Wegfall eines Modells automatisch auf die Ausweichmodelle."""
         routing: dict = {"provider": {"data_collection": "deny"}}
-        if self._settings.fallback_models:
-            routing["models"] = [self._settings.model, *self._settings.fallback_models]
+        if fallbacks:
+            routing["models"] = [model, *fallbacks]
         return routing
 
-    async def _stream(self, messages: list[dict], round_: _Round) -> AsyncIterator[str]:
+    async def _stream(self, messages: list[dict], round_: _Round, model: str,
+                      fallbacks: tuple[str, ...]) -> AsyncIterator[str]:
         stream = await self._client.chat.completions.create(
-            model=self._settings.model,
+            model=model,
             messages=messages,
             tools=self._tools.schemas(),
             stream=True,
             max_tokens=self.MAX_TOKENS,
-            extra_body=self._routing(),
+            extra_body=self._routing(model, fallbacks),
         )
         async for chunk in stream:
             if delta := round_.absorb(chunk):

@@ -154,3 +154,10 @@ def test_name_erneut_nach_einer_minute_schickt_neue_mail_alter_code_gilt(fam, cl
     r = post(client, "/api/login/start", name="Papa").json()
     assert not r["schon_verschickt"] and len(fam.mails.messages) == 2
     assert post(client, "/api/login/verify", name="Papa", code=first).json() == {"name": "Papa"}
+
+
+def test_chat_prueft_fotos(fam, client):
+    sign_in(fam, client, "Mama")
+    assert post(client, "/api/chat", message="   ").status_code == 422
+    r = post(client, "/api/chat", message="Hier", image="data:image/png;base64,PHN2Zz4=")
+    assert r.status_code == 400 and "JPEG" in r.json()["detail"]

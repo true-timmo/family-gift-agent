@@ -42,12 +42,13 @@ class LlmSettings:
     api_key: str = ""
     model: str = ""
     fallback_models: tuple[str, ...] = ()
+    vision_models: tuple[str, ...] = ()     # optional für Nachrichten mit Foto; leer = MODEL/FALLBACK_MODELS
     base_url: str = "https://openrouter.ai/api/v1"
 
     @classmethod
     def from_env(cls) -> "LlmSettings":
         return cls(api_key=_env("OPENROUTER_API_KEY"), model=_env("MODEL"),
-                   fallback_models=_env_list("FALLBACK_MODELS"))
+                   fallback_models=_env_list("FALLBACK_MODELS"), vision_models=_env_list("VISION_MODELS"))
 
 
 @dataclass(frozen=True)

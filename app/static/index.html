@@ -48,7 +48,13 @@
   <section id="messages" aria-live="polite"></section>
 
   <form id="chat-form">
-    <textarea id="input" rows="1" placeholder="Nachricht …" maxlength="2000" required></textarea>
+    <div id="attachment" class="attachment" hidden></div>
+    <button type="button" id="photo-btn" class="photo-btn" aria-label="Foto anhängen" title="Foto anhängen">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor"
+        stroke-width="1.8" stroke-linejoin="round" d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/>
+        <circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+    <input type="file" id="photo-input" accept="image/*" hidden>
+    <textarea id="input" rows="1" placeholder="Nachricht …" maxlength="2000"></textarea>
     <button type="submit" id="send" aria-label="Senden">➤</button>
   </form>
 </div>
@@ -143,6 +149,12 @@
     <dd><q>Ich wünsche mir ein Kochbuch von Tim Mälzer.</q><br>
       Wenn du weißt, wo es das gibt, schreib es dazu:
       <q>Das gibt es bei Thalia für 25 Euro.</q></dd>
+    <dt>Einen Wunsch aus dem Katalog oder Prospekt</dt>
+    <dd>Tippe unten links auf die <strong>Kamera</strong> <span class="ui">📷</span>. Dann kannst du
+      <strong>„Foto aufnehmen“</strong> wählen und die Katalogseite fotografieren – oder ein Foto aussuchen,
+      das schon auf dem Handy ist. Schreib dazu, was du meinst: <q>Ich wünsche mir die blaue Tasche oben links.</q><br>
+      Der Helfer liest Name, Größe, Preis und Geschäft vom Foto ab und schreibt den Wunsch auf.
+      Das Foto selbst wird nicht gespeichert.</dd>
     <dt>Nachsehen, was sich jemand wünscht</dt>
     <dd><q>Was wünscht sich Timmo?</q></dd>
     <dt>Ein Geschenk besorgen</dt>
@@ -189,7 +201,7 @@
       ob schon jemand etwas davon für dich besorgt – und auch keine Geheimtipps, die sich andere für dich gemerkt haben.</li>
     <li><strong>Deine Daten bleiben bei uns:</strong> Der Helfer nutzt ein KI-Sprachmodell im Internet. Namen und
       E-Mail-Adressen bekommt es nie zu sehen – die App ersetzt sie vorher durch Platzhalter und zeigt dir
-      trotzdem die richtigen Namen.</li>
+      trotzdem die richtigen Namen. Nur bei Fotos geht das nicht – darauf sieht es, was zu sehen ist.</li>
     <li><strong>Hat der Helfer dich falsch verstanden?</strong> Schreib einfach noch einmal,
       was du meinst – zum Beispiel <q>Nein, ich meinte das rote Buch.</q></li>
     <li><strong>Steht da „nicht erreichbar“?</strong> Warte eine Minute und schicke die Nachricht noch einmal.</li>

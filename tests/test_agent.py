@@ -81,3 +81,52 @@ def test_fehler_des_modells(fam):
     events = run(agent_for(fam, Broken()), fam.actor("Lena"), "Hallo?")
     assert events[0]["type"] == "error" and "ConnectionError" in events[0]["text"]
     assert events[-1] == {"type": "done"}
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+
+def photo():
+    from app.agent.images import ChatImage
+    return ChatImage("image/jpeg", JPEG)
+
+
+def run_with_photo(agent, actor, text, image):
+    async def collect():
+        return [e async for e in agent.reply(actor, text, image)]
+    return asyncio.run(collect())
+
+
+def test_foto_geht_ans_modell_aber_nicht_in_den_verlauf(fam):
+    llm = FakeLlm([chunk("Eine Kaffeemühle von Zassenhaus.")], [chunk("Hallo")])
+    agent = agent_for(fam, llm, fallback=("b/model",))
+    run_with_photo(agent, fam.actor("Mama"), "Das hätte ich gern", photo())
+
+    content = llm.requests[0]["messages"][-1]["content"]
+    assert content[0] == {"type": "text", "text": "📷 Das hätte ich gern"}
+    assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,/9j/")
+    assert fam.c.chat_history.recent(fam.ids["Mama"])[0] == {"role": "user", "content": "📷 Das hätte ich gern"}
+
+    # In der nächsten Nachricht kommt nur noch der Text aus dem Verlauf, kein Foto
+    run(agent, fam.actor("Mama"), "Danke")
+    assert all(isinstance(m["content"], str) for m in llm.requests[1]["messages"])
+
+
+def test_foto_ohne_text(fam):
+    llm = FakeLlm([chunk("Was davon?")])
+    run_with_photo(agent_for(fam, llm), fam.actor("Mama"), "", photo())
+    assert llm.requests[0]["messages"][-1]["content"][0]["text"] == "📷 (Foto ohne Text)"
+    assert fam.c.chat_history.recent(fam.ids["Mama"])[0]["content"] == "📷"
+
+
+def test_eigene_modelle_fuer_fotos(fam):
+    llm = FakeLlm([chunk("Ok")], [chunk("Ok")])
+    settings = LlmSettings(model="text/model", fallback_models=("b/model",), vision_models=("seh/model", "seh/b"))
+    agent = ChatAgent(llm, settings, fam.c.tools, fam.c.chat_history,
+                      SystemPrompt(fam.c.family, fam.c.relations, fam.c.admins),
+                      privacy=lambda: Pseudonymizer(fam.c.family.persons()))
+    run_with_photo(agent, fam.actor("Mama"), "Hier", photo())
+    run(agent, fam.actor("Mama"), "Ohne Foto")
+    assert llm.requests[0]["model"] == "seh/model"
+    assert llm.requests[0]["extra_body"]["models"] == ["seh/model", "seh/b"]
+    assert llm.requests[1]["model"] == "text/model"
