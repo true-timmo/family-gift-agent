@@ -15,6 +15,9 @@ fragen nach den Wünschen anderer („Was wünscht sich Mama?“) und reserviere
 - **Geheimtipps**: Wünsche, die jemand nur nebenbei erwähnt hat, merkt sich die Familie für ihn – er selbst sieht
   sie nie, alle anderen sehen, wer den Tipp gegeben hat
 - **Benachrichtigung per Mail**, wenn ein bereits reservierter Wunsch entfernt wird
+- **Fotos im Chat**: z.B. eine Katalogseite fotografieren – das Sprachmodell liest Artikel, Größe, Preis und Shop ab
+  und trägt den Wunsch ein. Die App verkleinert das Foto vorher (ohne Standortdaten); gespeichert wird es nicht.
+  Optional eigene Modelle dafür per `VISION_MODELS`.
 - **Erinnerung per Mail**, wer über einen Monat nicht da war (App oder eigene KI) – höchstens einmal im Monat,
   nur tagsüber, mit der Zahl neuer Wünsche seit dem letzten Besuch
 - **Einladungen per Mail**: Name und Adresse legt der Einladende fest, ein Klick auf den Link genügt
