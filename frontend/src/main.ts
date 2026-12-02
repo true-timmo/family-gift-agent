@@ -23,6 +23,9 @@ class App {
     attachment: byId("attachment"),
     micButton: byId<HTMLButtonElement>("mic-btn"),
     voiceStatus: byId("voice-status"),
+    recordingBar: byId("recording-bar"),
+    wave: byId<HTMLCanvasElement>("wave"),
+    recordingTime: byId("recording-time"),
   }, this.api);
   private readonly family = new FamilyPanel(byId("family-drawer"), byId("family"),
     [byId<HTMLButtonElement>("family-btn"), byId<HTMLButtonElement>("family-handle")], this.api,

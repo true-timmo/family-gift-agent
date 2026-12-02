@@ -76,14 +76,26 @@ header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; bord
 .attachment .error { color: var(--error); }
 .voice-status { flex-basis: 100%; font-size: 14px; color: var(--muted); }
 .voice-status.error { color: var(--error); }
-.mic-btn .stop { display: none; }
-.mic-btn.recording { background: var(--error); border-color: var(--error); color: var(--surface);
-                     animation: pulse 1.4s ease-in-out infinite; }
-.mic-btn.recording .mic { display: none; }
-.mic-btn.recording .stop { display: block; }
-.mic-btn:disabled { opacity: .5; cursor: progress; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--error) 25%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .mic-btn.recording { animation: none; } }
+.photo-btn .cancel, .mic-btn .done { display: none; }
+.photo-btn:disabled, .mic-btn:disabled { opacity: .5; cursor: progress; }
+/* Aufnahme: Eingabefeld wird zur Pegelanzeige, Kamera zu ✕, Mikrofon zu ✓ */
+#chat-form[data-voice=recording] #input, #chat-form[data-voice=working] #input { display: none; }
+#chat-form[data-voice=recording] #photo-btn .camera { display: none; }
+#chat-form[data-voice=recording] #photo-btn .cancel { display: block; }
+#chat-form[data-voice=recording] .mic-btn { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#chat-form[data-voice=recording] .mic-btn .mic { display: none; }
+#chat-form[data-voice=recording] .mic-btn .done { display: block; }
+.recording-bar { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+                 border: 1px solid var(--error); border-radius: 10px; background: var(--surface); }
+.rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--error); animation: rec 1.2s ease-in-out infinite; }
+.recording-bar canvas { flex: 1; min-width: 0; height: 30px; color: var(--error); }
+.rec-time { flex: none; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rec-working { display: none; flex: 1; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chat-form[data-voice=working] .recording-bar { border-color: var(--border); }
+#chat-form[data-voice=working] .recording-bar > :not(.rec-working) { display: none; }
+#chat-form[data-voice=working] .rec-working { display: block; animation: blink 1.4s infinite; }
+@keyframes rec { 50% { opacity: .25; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .rec-dot, #chat-form[data-voice=working] .rec-working { animation: none; } }
 .msg-photo { display: block; max-width: min(100%, 260px); max-height: 220px; border-radius: 10px; margin-bottom: 6px; }
 #send { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 10px; width: 48px; font-size: 18px; }
 #send:disabled { opacity: .5; }

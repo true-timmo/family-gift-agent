@@ -31,6 +31,14 @@ export function microphoneError(error: unknown): string {
   return "Das Mikrofon ließ sich nicht starten.";
 }
 
+/** Lautstärke 0…1 aus den Rohdaten des Analysers (128 = Stille), etwas verstärkt, damit Sprache gut sichtbar ist. */
+export function loudness(samples: Uint8Array): number {
+  if (!samples.length) return 0;
+  let sum = 0;
+  for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
+  return Math.min(1, Math.sqrt(sum / samples.length) * 4);
+}
+
 export interface Recording {
   blob: Blob;
   seconds: number;
@@ -43,12 +51,23 @@ export class VoiceRecorder {
   private startedAt = 0;
   private timer = 0;
   private finished: ((recording: Recording | null) => void) | null = null;
+  private audio: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private samples = new Uint8Array(0);
 
   get recording(): boolean { return this.recorder !== null; }
 
   /** Startet die Aufnahme. onTick bekommt jede Sekunde die Dauer; nach MAX_SECONDS endet sie von selbst. */
   async start(onTick: (seconds: number) => void, onLimit: () => void): Promise<void> {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Für die Pegelanzeige; iPhone verlangt, dass das noch direkt beim Tippen passiert (vor dem ersten await)
+    try { this.audio = new AudioContext(); } catch { this.audio = null; }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      this.release();
+      throw e;
+    }
+    this.listen(this.stream);
     const mimeType = pickMimeType((type) => MediaRecorder.isTypeSupported(type));
     const recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : {});
     this.chunks = [];
@@ -80,15 +99,38 @@ export class VoiceRecorder {
     });
   }
 
-  /** Aufnahme verwerfen, z.B. beim Abmelden. */
+  /** Aktuelle Lautstärke 0…1 – für die Pegelanzeige während der Aufnahme. */
+  level(): number {
+    if (!this.analyser) return 0;
+    this.analyser.getByteTimeDomainData(this.samples);
+    return loudness(this.samples);
+  }
+
+  /** Aufnahme verwerfen. */
   cancel(): void {
     this.finished = null;
     this.recorder?.stop();
     this.release();
   }
 
+  private listen(stream: MediaStream): void {
+    if (!this.audio) return;
+    try {
+      void this.audio.resume();
+      this.analyser = this.audio.createAnalyser();
+      this.analyser.fftSize = 512;
+      this.samples = new Uint8Array(this.analyser.fftSize);
+      this.audio.createMediaStreamSource(stream).connect(this.analyser);   // nur messen, nicht abspielen
+    } catch {
+      this.analyser = null;          // ohne Pegelanzeige geht die Aufnahme trotzdem
+    }
+  }
+
   private release(): void {
     window.clearInterval(this.timer);
+    void this.audio?.close().catch(() => undefined);
+    this.audio = null;
+    this.analyser = null;
     this.stream?.getTracks().forEach((track) => track.stop());   // sonst bleibt die Mikrofon-Anzeige an
     this.stream = null;
     this.recorder = null;
