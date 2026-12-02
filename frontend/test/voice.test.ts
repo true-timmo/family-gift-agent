@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatDuration, microphoneError, pickMimeType } from "../src/voice.ts";
+import { formatDuration, loudness, microphoneError, pickMimeType } from "../src/voice.ts";
 
 test("Aufnahmeformat: WebM, wenn möglich – sonst MP4 (iPhone)", () => {
   assert.equal(pickMimeType(() => true), "audio/webm;codecs=opus");
@@ -18,4 +18,12 @@ test("verständliche Meldung, wenn das Mikrofon nicht darf", () => {
   assert.match(microphoneError(new DOMException("x", "NotAllowedError")), /erlauben/);
   assert.match(microphoneError(new DOMException("x", "NotFoundError")), /kein Mikrofon/);
   assert.match(microphoneError(new Error("x")), /nicht starten/);
+});
+
+test("Lautstärke: Stille ist 0, lauter Ton höchstens 1", () => {
+  assert.equal(loudness(new Uint8Array(64).fill(128)), 0);
+  assert.equal(loudness(new Uint8Array(0)), 0);
+  const speech = Uint8Array.from({ length: 64 }, (_, i) => (i % 2 ? 148 : 108));   // ±20 um die Mitte
+  assert.ok(loudness(speech) > 0.5 && loudness(speech) <= 1);
+  assert.equal(loudness(Uint8Array.from({ length: 64 }, (_, i) => (i % 2 ? 255 : 0))), 1);
 });

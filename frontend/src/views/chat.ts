@@ -6,6 +6,7 @@ import { tableLayoutFor } from "../markdown.ts";
 import { shrinkPhoto } from "../photo.ts";
 import { View } from "../view.ts";
 import { blobToDataUrl, canRecord, formatDuration, microphoneError, MIN_SECONDS, VoiceRecorder } from "../voice.ts";
+import { Waveform } from "../waveform.ts";
 import { type Attachment, attachmentTemplate, type Message, messagesTemplate } from "./chat.templates.ts";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -29,6 +30,9 @@ export interface ChatElements {
   attachment: HTMLElement;
   micButton: HTMLButtonElement;
   voiceStatus: HTMLElement;
+  recordingBar: HTMLElement;     // ersetzt während der Aufnahme das Eingabefeld
+  wave: HTMLCanvasElement;
+  recordingTime: HTMLElement;
 }
 
 type Voice = "idle" | "recording" | "working";
@@ -39,21 +43,27 @@ export class ChatView extends View<ChatState> {
   private attachment: Attachment = null;
   private readonly recorder = new VoiceRecorder();
   private voice: Voice = "idle";
+  private readonly waveform: Waveform;
 
   constructor(el: ChatElements, api: Api) {
     super(el.messages, { messages: [] });
     this.el = el;
     this.api = api;
+    this.waveform = new Waveform(el.wave);
     el.form.addEventListener("submit", (e) => { e.preventDefault(); this.send(); });
     el.input.addEventListener("input", () => this.fitInput());
     // Auf dem Handy bietet das System selbst „Foto aufnehmen“ oder „Fotomediathek“ an
-    el.photoButton.addEventListener("click", () => el.photoInput.click());
+    // Während der Aufnahme wird aus der Kamera ein ✕ zum Verwerfen
+    el.photoButton.addEventListener("click", () => {
+      if (this.voice === "recording") this.cancelRecording();
+      else el.photoInput.click();
+    });
     el.photoInput.addEventListener("change", () => {
       const file = el.photoInput.files?.[0];
       el.photoInput.value = "";      // dasselbe Foto lässt sich so erneut auswählen
       if (file) void this.attach(file);
     });
-    // Spracheingabe: einmal tippen = Aufnahme starten, nochmal tippen = fertig
+    // Spracheingabe: einmal tippen = Aufnahme starten, nochmal tippen (✓) = fertig
     el.micButton.hidden = !canRecord();
     el.micButton.addEventListener("click", () => void this.toggleRecording());
     el.input.addEventListener("keydown", (e) => {
@@ -111,12 +121,17 @@ export class ChatView extends View<ChatState> {
   private async toggleRecording(): Promise<void> {
     if (this.voice === "working") return;
     if (this.voice === "recording") return this.finishRecording();
+    this.showVoiceStatus("");
+    this.el.recordingTime.textContent = formatDuration(0);
     this.setVoice("recording");
-    const status = (seconds: number) =>
-      this.showVoiceStatus(`● Aufnahme ${formatDuration(seconds)} – zum Beenden nochmal tippen`);
-    status(0);
+    this.waveform.reset();
     try {
-      await this.recorder.start(status, () => void this.finishRecording());
+      await this.recorder.start(
+        (seconds) => { this.el.recordingTime.textContent = formatDuration(seconds); },
+        () => void this.finishRecording(),
+      );
+      if ((this.voice as Voice) !== "recording") return this.recorder.cancel();   // schon während der Mikrofon-Frage verworfen
+      this.animateWaveform();
     } catch (e) {
       this.setVoice("idle");
       this.showVoiceStatus(microphoneError(e), true);
@@ -126,7 +141,6 @@ export class ChatView extends View<ChatState> {
   private async finishRecording(): Promise<void> {
     if (this.voice !== "recording") return;
     this.setVoice("working");
-    this.showVoiceStatus("Wird in Text umgewandelt …");
     const recording = await this.recorder.stop();
     try {
       if (!recording || recording.seconds < MIN_SECONDS) {
@@ -135,8 +149,6 @@ export class ChatView extends View<ChatState> {
       const { text } = await this.api.transcribe(await blobToDataUrl(recording.blob));
       const draft = this.el.input.value.trim();
       this.el.input.value = draft ? `${draft} ${text}` : text;
-      this.fitInput();
-      this.showVoiceStatus("");
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) {
         this.showVoiceStatus(e instanceof ApiError ? e.message : "Die Aufnahme ließ sich nicht verarbeiten.", true);
@@ -145,13 +157,42 @@ export class ChatView extends View<ChatState> {
     this.setVoice("idle");
   }
 
+  private cancelRecording(): void {
+    this.recorder.cancel();
+    this.setVoice("idle");
+  }
+
+  /** Pegel etwa 14-mal pro Sekunde abfragen, solange aufgenommen wird. */
+  private animateWaveform(): void {
+    let last = 0;
+    const frame = (now: number) => {
+      if (this.voice !== "recording") return;
+      if (now - last >= 70) {
+        last = now;
+        this.waveform.push(this.recorder.level());
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
   private setVoice(voice: Voice): void {
     this.voice = voice;
-    const button = this.el.micButton;
-    button.classList.toggle("recording", voice === "recording");
-    button.disabled = voice === "working";
-    button.setAttribute("aria-pressed", String(voice === "recording"));
-    button.setAttribute("aria-label", voice === "recording" ? "Aufnahme beenden" : "Spracheingabe");
+    const recording = voice === "recording";
+    const { form, micButton, photoButton, input } = this.el;
+    form.dataset.voice = voice;
+    this.el.recordingBar.hidden = voice === "idle";
+    micButton.disabled = voice === "working";
+    micButton.setAttribute("aria-pressed", String(recording));
+    micButton.setAttribute("aria-label", recording ? "Aufnahme fertig" : "Spracheingabe");
+    micButton.title = micButton.getAttribute("aria-label") ?? "";
+    photoButton.disabled = voice === "working";
+    photoButton.setAttribute("aria-label", recording ? "Aufnahme verwerfen" : "Foto anhängen");
+    photoButton.title = photoButton.getAttribute("aria-label") ?? "";
+    if (voice === "idle") {
+      this.fitInput();
+      if (!matchMedia("(pointer: coarse)").matches) input.focus();
+    }
     this.updateSend();
   }
 
