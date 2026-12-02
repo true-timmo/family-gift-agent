@@ -56,7 +56,11 @@ export class ChatView extends View<ChatState> {
     // Während der Aufnahme wird aus der Kamera ein ✕ zum Verwerfen
     el.photoButton.addEventListener("click", () => {
       if (this.voice === "recording") this.cancelRecording();
-      else el.photoInput.click();
+      else {
+        el.photoInput.click();
+        // Auf dem Handy bleibt nach der Galerie sonst der Fokusrahmen am Knopf hängen
+        if (matchMedia("(pointer: coarse)").matches) el.photoButton.blur();
+      }
     });
     el.photoInput.addEventListener("change", () => {
       const file = el.photoInput.files?.[0];
