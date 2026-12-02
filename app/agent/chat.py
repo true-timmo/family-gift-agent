@@ -41,13 +41,19 @@ class _Round:
     """Eine Antwort des Modells – Text und Tool-Aufrufe kommen stückweise im Stream."""
     content: str = ""
     model: str | None = None
+    finish: str | None = None
     calls: dict[int, _ToolCall] = field(default_factory=dict)
+
+    @property
+    def empty(self) -> bool:
+        return not self.content.strip() and not self.calls
 
     def absorb(self, chunk) -> str:
         """Übernimmt ein Stück aus dem Stream und gibt den neuen Text zurück."""
         self.model = chunk.model or self.model
         if not chunk.choices:
             return ""
+        self.finish = chunk.choices[0].finish_reason or self.finish
         delta = chunk.choices[0].delta
         for tc in delta.tool_calls or []:
             call = self.calls.setdefault(tc.index, _ToolCall())
@@ -64,8 +70,10 @@ class _Round:
 
 
 class ChatAgent:
-    MAX_TOOL_ROUNDS = 6
-    MAX_TOKENS = 2000
+    MAX_TOOL_ROUNDS = 8
+    MAX_TOKENS = 6000         # Nachdenken + Antwort; bezahlt wird nur, was wirklich anfällt
+    REASONING_TOKENS = 2000   # Obergrenze fürs Nachdenken – sonst bleibt manchmal nichts für die Antwort übrig
+    NO_ANSWER = "Darauf habe ich gerade keine Antwort gefunden. Magst du die Frage etwas anders oder kürzer stellen?"
 
     def __init__(self, client: AsyncOpenAI, settings: LlmSettings, tools: ToolRegistry, history: ChatRepository,
                  system_prompt: SystemPrompt, privacy: Callable[[], Pseudonymizer]):
@@ -102,22 +110,32 @@ class ChatAgent:
         self._history.add(actor.id, "user", f"{PHOTO_MARK} {text}".strip() if image else text)
         model, fallbacks = self._models(with_image=image is not None)
 
-        answer = ""
-        for _ in range(self.MAX_TOOL_ROUNDS):
-            round_, unmasker = _Round(), privacy.stream()
-            try:
-                async for delta in self._stream(messages, round_, model, fallbacks):
-                    if shown := unmasker.feed(delta):
-                        answer += shown
-                        yield {"type": "text", "text": shown}
-            except Exception as e:  # Netzwerk, Überlastung aller Modelle, ungültige Antwort …
-                log.warning("Sprachmodell nicht erreichbar (%s): %s", type(e).__name__, str(e)[:300])
-                yield {"type": "error", "text": f"Der Assistent ist gerade nicht erreichbar ({type(e).__name__}). "
-                                                "Bitte gleich nochmal versuchen."}
+        answer, failed = "", False
+        for number in range(self.MAX_TOOL_ROUNDS + 1):
+            # Letzte Runde ohne Tools: wer bis hierhin nur nachgeschlagen hat, muss jetzt antworten
+            may_use_tools = number < self.MAX_TOOL_ROUNDS
+            for think in (True, False):     # leer zurück (z.B. nur nachgedacht)? Einmal ohne Nachdenken wiederholen
+                round_, unmasker = _Round(), privacy.stream()
+                try:
+                    async for delta in self._stream(messages, round_, model, fallbacks, may_use_tools, think):
+                        if shown := unmasker.feed(delta):
+                            answer += shown
+                            yield {"type": "text", "text": shown}
+                except Exception as e:  # Netzwerk, Überlastung aller Modelle, ungültige Antwort …
+                    log.warning("Sprachmodell nicht erreichbar (%s): %s", type(e).__name__, str(e)[:300])
+                    yield {"type": "error", "text": f"Der Assistent ist gerade nicht erreichbar ({type(e).__name__}). "
+                                                    "Bitte gleich nochmal versuchen."}
+                    failed = True
+                    break
+                if rest := unmasker.flush():
+                    answer += rest
+                    yield {"type": "text", "text": rest}
+                if not round_.empty:
+                    break
+                log.info("Leere Antwort von %s (finish=%s, Runde %d, nachdenken=%s)",
+                         round_.model, round_.finish, number + 1, think)
+            if failed:
                 break
-            if rest := unmasker.flush():
-                answer += rest
-                yield {"type": "text", "text": rest}
             if round_.model:
                 yield {"type": "model", "model": round_.model}
             if not round_.calls:
@@ -134,6 +152,8 @@ class ChatAgent:
 
         if answer.strip():
             self._history.add(actor.id, "assistant", answer.strip())
+        elif not failed:
+            yield {"type": "error", "text": self.NO_ANSWER}
         yield {"type": "done"}
 
     def _models(self, with_image: bool) -> tuple[str, tuple[str, ...]]:
@@ -142,24 +162,27 @@ class ChatAgent:
             return self._settings.vision_models[0], self._settings.vision_models[1:]
         return self._settings.model, self._settings.fallback_models
 
-    @staticmethod
-    def _routing(model: str, fallbacks: tuple[str, ...]) -> dict:
+    @classmethod
+    def _routing(cls, model: str, fallbacks: tuple[str, ...], think: bool = True) -> dict:
         """OpenRouter-Optionen: nur Anbieter, die Anfragen weder speichern noch zum Training nutzen;
-        bei Überlastung oder Wegfall eines Modells automatisch auf die Ausweichmodelle."""
-        routing: dict = {"provider": {"data_collection": "deny"}}
+        bei Überlastung oder Wegfall eines Modells automatisch auf die Ausweichmodelle.
+        Nachdenken (Reasoning) ist begrenzt; Modelle ohne Reasoning ignorieren das."""
+        routing: dict = {"provider": {"data_collection": "deny"},
+                         "reasoning": {"max_tokens": cls.REASONING_TOKENS} if think else {"enabled": False}}
         if fallbacks:
             routing["models"] = [model, *fallbacks]
         return routing
 
-    async def _stream(self, messages: list[dict], round_: _Round, model: str,
-                      fallbacks: tuple[str, ...]) -> AsyncIterator[str]:
+    async def _stream(self, messages: list[dict], round_: _Round, model: str, fallbacks: tuple[str, ...],
+                      may_use_tools: bool = True, think: bool = True) -> AsyncIterator[str]:
         stream = await self._client.chat.completions.create(
             model=model,
             messages=messages,
             tools=self._tools.schemas(),
+            tool_choice="auto" if may_use_tools else "none",
             stream=True,
             max_tokens=self.MAX_TOKENS,
-            extra_body=self._routing(model, fallbacks),
+            extra_body=self._routing(model, fallbacks, think),
         )
         async for chunk in stream:
             if delta := round_.absorb(chunk):
