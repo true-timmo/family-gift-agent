@@ -9,7 +9,7 @@ from app.config import LlmSettings
 
 
 def chunk(content=None, tool_calls=None, model="test/model"):
-    return NS(model=model, choices=[NS(delta=NS(content=content, tool_calls=tool_calls))])
+    return NS(model=model, choices=[NS(delta=NS(content=content, tool_calls=tool_calls), finish_reason=None)])
 
 
 def tool_call(name, args, index=0, id="call-1"):
@@ -68,7 +68,9 @@ def test_system_prompt_und_ausweichmodelle(fam):
     llm = FakeLlm([chunk("Hallo")])
     run(agent_for(fam, llm, fallback=("b/model",)), fam.actor("Mama", admin=True), "Hi")
     request = llm.requests[0]
-    assert request["extra_body"] == {"provider": {"data_collection": "deny"}, "models": ["test/model", "b/model"]}
+    assert request["extra_body"] == {"provider": {"data_collection": "deny"}, "models": ["test/model", "b/model"],
+                                     "reasoning": {"max_tokens": ChatAgent.REASONING_TOKENS}}
+    assert request["tool_choice"] == "auto"
     system = request["messages"][0]["content"]
     assert f"Du sprichst gerade mit: Person{fam.ids['Mama']}" in system and "ist Admin" in system
     assert "Wunsch | Details | Shop | Preis" in system and "Größe, Farbe" in system
@@ -130,3 +132,26 @@ def test_eigene_modelle_fuer_fotos(fam):
     assert llm.requests[0]["model"] == "seh/model"
     assert llm.requests[0]["extra_body"]["models"] == ["seh/model", "seh/b"]
     assert llm.requests[1]["model"] == "text/model"
+
+
+def test_leere_antwort_wird_ohne_nachdenken_wiederholt(fam):
+    llm = FakeLlm([chunk("")], [chunk("Da bin ich.")])     # 1. Versuch: nur nachgedacht, kein Text
+    events = run(agent_for(fam, llm), fam.actor("Mama"), "Hallo")
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Da bin ich."
+    assert [r["extra_body"]["reasoning"] for r in llm.requests] == [
+        {"max_tokens": ChatAgent.REASONING_TOKENS}, {"enabled": False}]
+
+
+def test_bleibt_es_leer_kommt_ein_hinweis(fam):
+    llm = FakeLlm([chunk("")], [chunk("")])
+    events = run(agent_for(fam, llm), fam.actor("Mama"), "Hallo")
+    assert {"type": "error", "text": ChatAgent.NO_ANSWER} in events and events[-1] == {"type": "done"}
+    assert fam.c.chat_history.recent(fam.ids["Mama"]) == [{"role": "user", "content": "Hallo"}]
+
+
+def test_nach_den_tool_runden_muss_es_antworten(fam):
+    lookup = [chunk(tool_calls=[tool_call("personen_auflisten", {})])]
+    llm = FakeLlm(*[lookup] * ChatAgent.MAX_TOOL_ROUNDS, [chunk("Hier die Übersicht.")])
+    events = run(agent_for(fam, llm), fam.actor("Mama"), "Was wünschen sich alle?")
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Hier die Übersicht."
+    assert [r["tool_choice"] for r in llm.requests] == ["auto"] * ChatAgent.MAX_TOOL_ROUNDS + ["none"]
