@@ -1,9 +1,13 @@
 """Web-API: Fehlerbehandlung, Anmeldung per Einladung, Rechte."""
+import base64
 import time
+
+import httpx
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.speech import Transcriber
 from app.web import create_app
 from tests.conftest import Family
 
@@ -154,6 +158,21 @@ def test_name_erneut_nach_einer_minute_schickt_neue_mail_alter_code_gilt(fam, cl
     r = post(client, "/api/login/start", name="Papa").json()
     assert not r["schon_verschickt"] and len(fam.mails.messages) == 2
     assert post(client, "/api/login/verify", name="Papa", code=first).json() == {"name": "Papa"}
+
+
+def test_spracheingabe(fam, client):
+    answers = iter([httpx.Response(200, json={"text": "Ich wünsche mir Socken."}), httpx.Response(200, json={"text": " "})])
+    fam.c.speech = Transcriber(httpx.AsyncClient(transport=httpx.MockTransport(lambda r: next(answers)),
+                                                 base_url="https://example.test"), ("ein/modell",))
+    audio = "data:audio/mp4;base64," + base64.b64encode(b"\x00\x00\x00\x1cftypM4A " + b"\x00" * 8).decode()
+    assert post(client, "/api/chat/transcribe", audio=audio).status_code == 401      # nur angemeldet
+    sign_in(fam, client, "Mama")
+    assert post(client, "/api/chat/transcribe", audio=audio).json() == {"text": "Ich wünsche mir Socken."}
+    r = post(client, "/api/chat/transcribe", audio=audio)                             # Stille
+    assert r.status_code == 422 and "nichts verstanden" in r.json()["detail"]
+    r = post(client, "/api/chat/transcribe", audio="data:audio/mp4;base64,JVBERi0=")
+    assert r.status_code == 400
+    assert fam.c.chat_history.recent(fam.ids["Mama"]) == []                              # nichts gespeichert
 
 
 def test_chat_prueft_fotos(fam, client):

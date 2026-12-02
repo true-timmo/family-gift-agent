@@ -101,6 +101,8 @@ export class Api {
 
   // --- Chat ---
   clearChat() { return this.post<{ ok: boolean }>("/api/chat/clear"); }
+  /** Spracheingabe: Aufnahme (data:-URL) → erkannter Text. */
+  transcribe(audio: string) { return this.post<{ text: string }>("/api/chat/transcribe", { audio }); }
 
   /** Antwort des Assistenten als Folge von Ereignissen (Server-Sent Events). */
   async *chat(message: string, image?: string): AsyncGenerator<ChatEvent> {

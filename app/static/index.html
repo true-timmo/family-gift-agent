@@ -49,12 +49,20 @@
 
   <form id="chat-form">
     <div id="attachment" class="attachment" hidden></div>
+    <div id="voice-status" class="voice-status" role="status" hidden></div>
     <button type="button" id="photo-btn" class="photo-btn" aria-label="Foto anhängen" title="Foto anhängen">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor"
         stroke-width="1.8" stroke-linejoin="round" d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/>
         <circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <input type="file" id="photo-input" accept="image/*" hidden>
     <textarea id="input" rows="1" placeholder="Nachricht …" maxlength="2000"></textarea>
+    <button type="button" id="mic-btn" class="photo-btn mic-btn" aria-label="Spracheingabe" title="Spracheingabe"
+      aria-pressed="false" hidden>
+      <svg class="mic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11"
+        rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+      <svg class="stop" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="5" y="5" width="14" height="14"
+        rx="2.5" fill="currentColor"/></svg></button>
     <button type="submit" id="send" aria-label="Senden">➤</button>
   </form>
 </div>
@@ -155,6 +163,11 @@
       das schon auf dem Handy ist. Schreib dazu, was du meinst: <q>Ich wünsche mir die blaue Tasche oben links.</q><br>
       Der Helfer liest Name, Größe, Preis und Geschäft vom Foto ab und schreibt den Wunsch auf.
       Das Foto selbst wird nicht gespeichert.</dd>
+    <dt>Lieber sprechen als tippen</dt>
+    <dd>Tippe neben dem Eingabefeld auf das <strong>Mikrofon</strong> <span class="ui">🎤</span> und sprich
+      einfach los – auf Deutsch oder Englisch. Wenn du fertig bist, tippst du noch einmal darauf.
+      Dein Satz erscheint dann im Eingabefeld: kurz lesen und mit <span class="ui">➤</span> abschicken.
+      Die Aufnahme selbst wird nicht gespeichert.</dd>
     <dt>Nachsehen, was sich jemand wünscht</dt>
     <dd><q>Was wünscht sich Timmo?</q></dd>
     <dt>Ein Geschenk besorgen</dt>
@@ -201,7 +214,8 @@
       ob schon jemand etwas davon für dich besorgt – und auch keine Geheimtipps, die sich andere für dich gemerkt haben.</li>
     <li><strong>Deine Daten bleiben bei uns:</strong> Der Helfer nutzt ein KI-Sprachmodell im Internet. Namen und
       E-Mail-Adressen bekommt es nie zu sehen – die App ersetzt sie vorher durch Platzhalter und zeigt dir
-      trotzdem die richtigen Namen. Nur bei Fotos geht das nicht – darauf sieht es, was zu sehen ist.</li>
+      trotzdem die richtigen Namen. Nur bei Fotos geht das nicht – darauf sieht es, was zu sehen ist. Sprachaufnahmen hört
+      nur die Spracherkennung, die daraus Text macht.</li>
     <li><strong>Hat der Helfer dich falsch verstanden?</strong> Schreib einfach noch einmal,
       was du meinst – zum Beispiel <q>Nein, ich meinte das rote Buch.</q></li>
     <li><strong>Steht da „nicht erreichbar“?</strong> Warte eine Minute und schicke die Nachricht noch einmal.</li>
