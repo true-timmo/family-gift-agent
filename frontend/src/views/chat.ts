@@ -46,7 +46,6 @@ export class ChatView extends View<ChatState> {
   private attachment: Attachment = null;
   private readonly recorder = new VoiceRecorder();
   private voice: Voice = "idle";
-  private dictated = false;      // Text stammt aus der Spracheingabe → nach dem Absenden keine Tastatur aufklappen
   private readonly waveform: Waveform;
 
   constructor(el: ChatElements, api: Api) {
@@ -55,7 +54,7 @@ export class ChatView extends View<ChatState> {
     this.api = api;
     this.waveform = new Waveform(el.wave);
     el.form.addEventListener("submit", (e) => { e.preventDefault(); this.send(); });
-    el.input.addEventListener("input", () => { this.dictated = false; this.fitInput(); });
+    el.input.addEventListener("input", () => this.fitInput());
     // Auf dem Handy bietet das System selbst „Foto aufnehmen“ oder „Fotomediathek“ an
     // Während der Aufnahme wird aus der Kamera ein ✕ zum Verwerfen
     el.photoButton.addEventListener("click", () => {
@@ -157,7 +156,6 @@ export class ChatView extends View<ChatState> {
       const { text } = await this.api.transcribe(await blobToDataUrl(recording.blob));
       const draft = this.el.input.value.trim();
       this.el.input.value = draft ? `${draft} ${text}` : text;
-      this.dictated = true;
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) {
         this.showVoiceStatus(e instanceof ApiError ? e.message : "Die Aufnahme ließ sich nicht verarbeiten.", true);
@@ -229,11 +227,10 @@ export class ChatView extends View<ChatState> {
     if (this.attachment && this.attachment.state !== "ready") return;
     const photo = this.attachment?.url;
     if (!text && !photo) return;
-    // Wer getippt hat, schreibt oft gleich weiter; nach einer Sprachnachricht soll auf dem Handy keine Tastatur aufgehen
-    const refocus = !this.dictated || !isTouch();
-    this.dictated = false;
     this.el.input.value = "";
     this.fitInput();
+    // Auf dem Handy die Tastatur nach dem Absenden schließen – sonst verdeckt sie die Antwort
+    if (isTouch()) this.el.input.blur();
     this.setAttachment(null);
     this.showVoiceStatus("");
     this.el.send.disabled = true;
@@ -265,7 +262,7 @@ export class ChatView extends View<ChatState> {
     });
     show();
     this.updateSend();
-    if (refocus) this.el.input.focus();
+    if (!isTouch()) this.el.input.focus();
   }
 
   private fitInput(): void {
