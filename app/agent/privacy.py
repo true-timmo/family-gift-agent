@@ -1,7 +1,7 @@
 """Datenschutz: Namen und E-Mail-Adressen gehen nie im Klartext an das Sprachmodell.
 
-Vor dem Senden werden alle bekannten Familiennamen durch Platzhalter ersetzt („Andrea“ → „Person7“, auch im
-Genitiv „Andreas“ → „Person7s“), E-Mail-Adressen durch „Mailadresse1“ usw. Was das Modell zurückgibt – Text und
+Vor dem Senden werden alle bekannten Familiennamen durch Platzhalter ersetzt („Andrea“ → „PERSON_7“, auch im
+Genitiv „Andreas“ → „PERSON_7s“), E-Mail-Adressen durch „MAIL_1“ usw. Was das Modell zurückgibt – Text und
 Tool-Argumente –, wird wieder in Klartext übersetzt. Die Platzhalter je Person sind stabil (Personen-Nummer),
 damit das Modell über mehrere Nachrichten hinweg dieselbe Person wiedererkennt.
 
@@ -14,8 +14,12 @@ from ..domain.models import Person
 
 _EMAIL = re.compile(r"[^@\s<>()\[\]\"',;:]+@[^@\s<>()\[\]\"',;:]+\.[A-Za-z]{2,}")
 _URL = re.compile(r"https?://\S+")
-_TOKEN = re.compile(r"(Person|Mailadresse)(\d+)")
-_TOKEN_PREFIXES = ("Person", "Mailadresse")
+_TOKEN_PREFIXES = ("PERSON", "MAIL")
+# Im Code-Stil (PERSON_3) übernehmen Modelle Platzhalter verlässlich. Zur Sicherheit wird auch „PERSON 3“,
+# „PERSON-3“ oder „Person_3“ erkannt – nicht aber „Person 3“, das kann normaler Text sein („pro Person 2 Teller“).
+_SEPARATORS = " \u00a0\u202f_-"
+_TOKEN = re.compile(rf"(?<![A-Za-z0-9])(?:(PERSON|MAIL)[{_SEPARATORS}]?|(?i:(person|mail))_)(\d+)")
+_TOKEN_TAIL = re.compile(rf"([A-Za-z]+)([{_SEPARATORS}]?)(\d*)$")
 
 
 class Pseudonymizer:
@@ -23,7 +27,7 @@ class Pseudonymizer:
         self._to_token: dict[str, str] = {}      # Kleinschreibung des Namens → Platzhalter
         self._to_text: dict[str, str] = {}       # Platzhalter → Klartext
         for p in persons:
-            token = f"Person{p.id}"
+            token = f"PERSON_{p.id}"
             self._to_token[p.name.lower()] = token
             self._to_text[token] = p.name
         names = sorted(self._to_token, key=len, reverse=True)          # „Oma Gisela“ vor „Oma“
@@ -34,8 +38,9 @@ class Pseudonymizer:
 
     @property
     def instructions(self) -> str:
-        return ("Datenschutz: Namen und E-Mail-Adressen sind durch Platzhalter wie Person3 oder Mailadresse1 "
-                "ersetzt. Verwende sie genau so – auch in Antworten und Tool-Aufrufen, im Genitiv z.B. „Person3s“. "
+        return ("Datenschutz: Namen und E-Mail-Adressen sind durch Platzhalter wie PERSON_3 oder MAIL_1 "
+                "ersetzt. Übernimm sie unverändert (mit Unterstrich, ohne Leerzeichen) – auch in Antworten, "
+                "Überschriften und Tool-Aufrufen, im Genitiv z.B. „PERSON_3s“. Nummeriere Personen nie selbst durch. "
                 "Die App zeigt den Nutzern automatisch die echten Namen.")
 
     def mask(self, text: str) -> str:
@@ -53,14 +58,17 @@ class Pseudonymizer:
     def _email_token(self, m: re.Match) -> str:
         address = m.group()
         if address.lower() not in self._emails:
-            token = f"Mailadresse{len(self._emails) + 1}"
+            token = f"MAIL_{len(self._emails) + 1}"
             self._emails[address.lower()] = token
             self._to_text[token] = address
         return self._emails[address.lower()]
 
     def unmask(self, text: str) -> str:
         """Platzhalter → Klartext. Unbekannte Platzhalter bleiben stehen."""
-        return _TOKEN.sub(lambda m: self._to_text.get(m.group(), m.group()), text)
+        def replace(m: re.Match) -> str:
+            prefix = (m.group(1) or m.group(2)).upper()
+            return self._to_text.get(f"{prefix}_{m.group(3)}", m.group())
+        return _TOKEN.sub(replace, text)
 
     def stream(self) -> "StreamUnmasker":
         return StreamUnmasker(self)
@@ -87,13 +95,16 @@ class StreamUnmasker:
 
 def _unfinished_token_start(text: str) -> int:
     """Position, ab der das Ende von `text` noch ein (wachsender) Platzhalter sein könnte."""
-    tail = re.search(r"[A-Za-z]+\d*$", text)
+    tail = _TOKEN_TAIL.search(text)
     if not tail:
         return len(text)
-    word = tail.group()
-    letters = word.rstrip("0123456789")
+    letters, separator, digits = tail.groups()
+    upper = letters.upper()
     for prefix in _TOKEN_PREFIXES:
-        # „Pers“ (Anfang des Präfixes) oder „Person12“ (vielleicht folgen noch Ziffern)
-        if (letters == word and prefix.startswith(letters)) or letters.endswith(prefix):
-            return tail.start() + (len(letters) - len(prefix) if letters.endswith(prefix) else 0)
+        # „PERSON“, „PERSON_“ oder „PERSON_12“ – vielleicht folgen noch Ziffern
+        if upper.endswith(prefix):
+            return tail.start() + len(letters) - len(prefix)
+        # „PERS“ – Anfang des Präfixes
+        if not separator and not digits and prefix.startswith(upper):
+            return tail.start()
     return len(text)

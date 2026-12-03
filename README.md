@@ -34,9 +34,9 @@ nicht im Prompt – das Modell ruft nur Tools auf und kann sie nicht umgehen.
 ## Datenschutz gegenüber dem Sprachmodell
 
 Namen und E-Mail-Adressen gehen nie im Klartext an das Sprachmodell (`app/agent/privacy.py`): Vor dem Senden
-werden alle bekannten Familiennamen durch stabile Platzhalter ersetzt („Person7“, auch „Person7s“ im Genitiv),
-E-Mail-Adressen durch „Mailadresse1“ – in System-Prompt, Verlauf, Nachricht und Tool-Ergebnissen. Tool-Argumente
-und Antworten (auch gestreamt) übersetzt die App zurück; Nutzer und gespeicherter Verlauf sehen Klartext.
+werden alle bekannten Familiennamen durch stabile Platzhalter ersetzt im Code-Stil („PERSON_7“, auch „PERSON_7s“ im Genitiv),
+E-Mail-Adressen durch „MAIL_1“ – in System-Prompt, Verlauf, Nachricht und Tool-Ergebnissen. Tool-Argumente
+und Antworten (auch gestreamt, auch leicht abgewandelt wie „PERSON 7“) übersetzt die App zurück; Nutzer und gespeicherter Verlauf sehen Klartext.
 Familienstatus und Verwandtschaft bleiben erhalten – ohne Namen sind sie nicht mehr persönlich.
 Grenze: Namen, die die App noch nicht kennt, bleiben stehen. Über MCP gilt das nicht – dort wählt jede Person
 ihr eigenes Modell und schreibt ihm ohnehin mit echten Namen.
