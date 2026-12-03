@@ -106,6 +106,19 @@ CREATE TABLE IF NOT EXISTS passkey_challenges (
     expires_at  INTEGER NOT NULL
 );
 
+-- Einmal-Nachrichten (Rückfragen zu Wünschen und Antworten darauf): werden beim nächsten Zugriff der
+-- Empfängerin über ihre eigene KI (MCP) angezeigt und dabei gelöscht – einen Verlauf gibt es bewusst nicht.
+CREATE TABLE IF NOT EXISTS messages (
+    id            INTEGER PRIMARY KEY,
+    recipient_id  INTEGER NOT NULL REFERENCES persons(id),
+    sender_id     INTEGER NOT NULL REFERENCES persons(id),
+    wish_id       INTEGER NOT NULL REFERENCES wishes(id),
+    kind          TEXT NOT NULL,                          -- 'rueckfrage' | 'antwort'
+    text          TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient_id);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
     id          INTEGER PRIMARY KEY,
     person_id   INTEGER NOT NULL REFERENCES persons(id),

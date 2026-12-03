@@ -16,9 +16,10 @@ from .config import Settings
 from .domain.notifications import Notifier
 from .mail import BackgroundMailNotifier, ConsoleTransport, Mailer, MailTransport, SmtpTransport
 from .services import (AdminContact, AdminPolicy, ApiKeyService, EmailDirectory, FamilyService, InvitationService, LoginCodeService,
-                       MailRateLimiter, Guardianship, PasskeyService, PersonRemovalService, PersonResolver, Presence, RelationService, RemovalNotices,
+                       MailRateLimiter, Guardianship, PasskeyService, PersonRemovalService, PersonResolver, Presence, QuestionService, RelationService, RemovalNotices,
                        SessionService, WishService)
 from .storage import (ApiKeyRepository, ChatRepository, Database, InviteRepository, LoginCodeRepository, MailLog,
+                      MessageRepository,
                       PasskeyChallengeRepository, PasskeyRepository, PersonRepository, RelationRepository,
                       SessionRepository, WishRepository)
 
@@ -41,6 +42,7 @@ class Container:
         relations = RelationRepository(db)
         api_keys = ApiKeyRepository(db)
         passkeys = PasskeyRepository(db)
+        messages = MessageRepository(db)
         self.chat_history = ChatRepository(db)
 
         transport = mail_transport or (ConsoleTransport() if settings.smtp.debug else SmtpTransport(settings.smtp))
@@ -54,14 +56,16 @@ class Container:
         self.family = FamilyService(persons, emails)
         resolver = PersonResolver(persons, relations)
         self.relations = RelationService(db, persons, relations, resolver)
-        self.wishes = WishService(db, resolver, wishes, notices, Guardianship(persons, relations))
+        guardians = Guardianship(persons, relations)
+        self.wishes = WishService(db, resolver, wishes, notices, guardians)
+        self.questions = QuestionService(db, persons, wishes, messages, resolver, guardians, api_keys)
         self.login_codes = LoginCodeService(db, persons, codes, mail_limit, emails, self.notifier,
                                             settings.family_code)
         self.presence = Presence(persons, wishes, self.notifier)
         self.sessions = SessionService(sessions, self.presence)
         self.invitations = InvitationService(db, persons, invites, mail_limit, emails, self.notifier)
         self.removals = PersonRemovalService(db, persons, wishes, invites, codes, mail_log, sessions,
-                                             self.chat_history, relations, api_keys, passkeys, notices)
+                                             self.chat_history, relations, api_keys, passkeys, messages, notices)
 
         self.passkeys = PasskeyService(passkeys, PasskeyChallengeRepository(db), persons, settings.app_url)
         self.admin_contact = AdminContact(self.admins, mail_limit, self.notifier)
@@ -69,7 +73,7 @@ class Container:
                                       self.presence)
 
         self.tools = ToolRegistry.standard(self.wishes, self.family, self.relations, self.admin_contact,
-                                           self.api_keys)
+                                           self.api_keys, self.questions)
         self.agent = ChatAgent(llm_client or ChatAgent.client_for(settings.llm), settings.llm, self.tools,
                                self.chat_history, SystemPrompt(self.family, self.relations, self.admins),
                                privacy=lambda: Pseudonymizer(self.family.persons()))

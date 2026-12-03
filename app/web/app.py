@@ -33,7 +33,7 @@ async def _domain_error(request: Request, exc: errors.DomainError) -> JSONRespon
 
 
 def create_app(c: Container) -> FastAPI:
-    mcp = McpGateway(c.tools, c.api_keys, c.admins)
+    mcp = McpGateway(c.tools, c.api_keys, c.admins, c.questions)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

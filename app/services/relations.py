@@ -78,6 +78,14 @@ class Guardianship:
             return False
         return Kin.PARENT in FamilyTree(self._relations.all()).kins(guardian_id, person_id)
 
+    def guardians_of(self, person_id: int) -> list[Person]:
+        """Eltern mit eigenem Login, die die Liste einer Person ohne Login verwalten."""
+        person = self._persons.by_id(person_id)
+        if not person or person.is_registered:
+            return []
+        tree = FamilyTree(self._relations.all())
+        return [p for p in self._persons.all() if p.is_registered and Kin.PARENT in tree.kins(p.id, person_id)]
+
 
 class RelationService:
     def __init__(self, db: Database, persons: PersonRepository, relations: RelationRepository,

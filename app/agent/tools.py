@@ -11,7 +11,7 @@ from typing import ClassVar, Iterable
 from ..domain.errors import DomainError
 from ..domain.models import Actor, Reservation
 from ..domain.values import person_name
-from ..services import AdminContact, ApiKeyService, FamilyService, RelationService, WishService
+from ..services import AdminContact, ApiKeyService, FamilyService, QuestionService, RelationService, WishService
 from . import presenter
 
 _WISH_ID = {"wunsch_id": {"type": "integer"}}
@@ -287,15 +287,58 @@ class RevokeApiKeys(ApiKeyTool):
         return {"gesperrt": self._keys.revoke_all(actor.person)}
 
 
+class QuestionTool(Tool, ABC):
+    def __init__(self, questions: QuestionService):
+        self._questions = questions
+
+
+class AskQuestion(QuestionTool):
+    name = "rueckfrage_stellen"
+    description = ("Schickt der Person, die sich etwas wünscht, eine Rückfrage zu diesem Wunsch – z.B. nach Größe, "
+                   "Farbe oder Variante, wenn das zum Kauf fehlt (bei Kindern ohne eigenen Login an die Eltern). "
+                   "Sie sieht die Frage einmalig, sobald sie ihre eigene KI nutzt; die Antwort kommt genauso zurück "
+                   "und der Wunsch wird ergänzt. Vorher den Wunsch per wuensche_anzeigen nachsehen.")
+    parameters = {**_WISH_ID, "frage": {"type": "string", "description": "Die Frage, kurz und in Ich-Form"}}
+    required = ("wunsch_id", "frage")
+
+    def run(self, actor: Actor, args: dict) -> dict:
+        sent = self._questions.ask(actor, WishTool._wish_id(args), str(args["frage"]))
+        result = {"gesendet_an": [p.name for p in sent.recipients], "wunsch": sent.wish.title,
+                  "hinweis": "Die Frage wird einmalig angezeigt, sobald die Person ihre eigene KI (MCP-Zugang) "
+                             "nutzt. Die Antwort kommt auf demselben Weg zurück, der Wunsch wird ergänzt."}
+        if sent.without_ai:
+            result["ohne_ki_zugang"] = [p.name for p in sent.without_ai]
+        return result
+
+
+class AnswerQuestion(QuestionTool):
+    name = "rueckfrage_beantworten"
+    description = ("Beantwortet eine Rückfrage zu einem eigenen Wunsch (bei Kindern ohne Login: als Elternteil). "
+                   "Die Antwort geht an die fragende Person und der Wunsch wird ergänzt: Gib dazu die passend "
+                   "ergänzten Felder mit (z.B. die bisherige beschreibung plus die neue Angabe) – ohne Felder wird "
+                   "die Antwort an die Beschreibung angehängt.")
+    parameters = {**_WISH_ID,
+                  "an": {"type": "string", "description": "Wer gefragt hat (Name aus der Rückfrage)"},
+                  "antwort": {"type": "string", "description": "Die Antwort, kurz"},
+                  **_WISH_FIELDS}
+    required = ("wunsch_id", "an", "antwort")
+
+    def run(self, actor: Actor, args: dict) -> dict:
+        wish = self._questions.answer(actor, WishTool._wish_id(args), str(args["an"]), str(args["antwort"]),
+                                      presenter.details_from_args(args))
+        return {"beantwortet": True, "wunsch": presenter.wish(wish)}
+
+
 class ToolRegistry:
     def __init__(self, tools: Iterable[Tool]):
         self._tools = {tool.name: tool for tool in tools}
 
     @classmethod
     def standard(cls, wishes: WishService, family: FamilyService, relations: RelationService,
-                 contact: AdminContact, api_keys: ApiKeyService) -> "ToolRegistry":
+                 contact: AdminContact, api_keys: ApiKeyService, questions: QuestionService) -> "ToolRegistry":
         return cls([ListPersons(family), AddPerson(family), AddWish(wishes), AddTip(wishes), BoughtMyself(wishes), ShowWishes(wishes), Reserve(wishes), Unreserve(wishes),
                     MyReservations(wishes), EditWish(wishes), RemoveWish(wishes),
+                    AskQuestion(questions), AnswerQuestion(questions),
                     AddRelation(relations), RemoveRelation(relations), ShowRelatives(relations),
                     ContactAdmin(contact), AboutMe(relations), RequestApiKey(api_keys), RevokeApiKeys(api_keys)])
 

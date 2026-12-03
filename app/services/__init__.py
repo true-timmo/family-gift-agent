@@ -7,8 +7,9 @@ from .invitations import InvitationService
 from .login import LoginCodeService, SessionService
 from .passkeys import PasskeyService
 from .presence import Presence
+from .questions import QuestionService
 from .relations import Guardianship, PersonResolver, RelationService
 from .wishes import WishService
 
 __all__ = ["AdminContact", "ApiKeyService", "AdminPolicy", "EmailDirectory", "FamilyService", "Guardianship", "InvitationService", "LoginCodeService",
-           "MailRateLimiter", "PasskeyService", "PersonRemovalService", "PersonResolver", "Presence", "RelationService", "RemovalNotices", "SessionService", "WishService"]
+           "MailRateLimiter", "PasskeyService", "PersonRemovalService", "PersonResolver", "Presence", "QuestionService", "RelationService", "RemovalNotices", "SessionService", "WishService"]
