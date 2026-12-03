@@ -63,6 +63,15 @@ class PersonRepository:
     def set_gender(self, person_id: int, gender: str) -> None:
         self._db.execute("UPDATE persons SET gender = ? WHERE id = ?", (gender, person_id))
 
+    def set_birthday(self, person_id: int, month_day: str | None) -> None:
+        """Geburtstag als „MM-TT“ (ohne Jahr); None löscht ihn."""
+        self._db.execute("UPDATE persons SET birthday = ? WHERE id = ?", (month_day, person_id))
+
+    def birthdays(self) -> list[tuple[Person, str]]:
+        """Alle bekannten Geburtstage: [(Person, „MM-TT“)]."""
+        return [(person_from_row(r), r["birthday"])
+                for r in self._db.all("SELECT * FROM persons WHERE birthday IS NOT NULL ORDER BY birthday, name")]
+
     def mark_seen(self, person_id: int, at: int, unless_since: int) -> None:
         """Merkt sich den Besuch – schreibt aber nur, wenn der letzte vor `unless_since` lag."""
         self._db.execute("UPDATE persons SET last_seen_at = ? WHERE id = ? AND COALESCE(last_seen_at, 0) < ?",

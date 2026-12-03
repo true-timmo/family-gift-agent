@@ -152,6 +152,7 @@ class Database:
         ("api_keys", "reminded_at", "INTEGER"),                 # Erinnerung vor Ablauf verschickt
         ("persons", "last_seen_at", "INTEGER"),                 # zuletzt in der App oder per KI-Zugang aktiv
         ("persons", "nudged_at", "INTEGER"),                    # letzte „Schau mal wieder vorbei“-Mail
+        ("persons", "birthday", "TEXT"),                        # Geburtstag als „MM-TT“, bewusst ohne Jahr
     )
     # Füllt neue Spalten in bestehenden Datenbanken sinnvoll vor
     _BACKFILL = {

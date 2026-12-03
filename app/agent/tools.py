@@ -11,7 +11,8 @@ from typing import ClassVar, Iterable
 from ..domain.errors import DomainError
 from ..domain.models import Actor, Reservation
 from ..domain.values import person_name
-from ..services import AdminContact, ApiKeyService, FamilyService, QuestionService, RelationService, WishService
+from ..services import (AdminContact, ApiKeyService, BirthdayService, FamilyService, QuestionService, RelationService,
+                        WishListByMail, WishService)
 from . import presenter
 
 _WISH_ID = {"wunsch_id": {"type": "integer"}}
@@ -140,6 +141,21 @@ class ShowWishes(WishTool):
 
     def run(self, actor: Actor, args: dict) -> dict:
         return presenter.wish_list(self._wishes.list_for(actor, args["person"]))
+
+
+class MailWishList(Tool):
+    name = "wunschliste_mailen"
+    description = ("Schickt der fragenden Person die Wunschliste einer Person als Tabelle per E-Mail – immer an die "
+                   "eigene Adresse. Inhalt wie bei wuensche_anzeigen (bei der eigenen Liste ohne Reservierungen).")
+    parameters = _PERSON
+    required = ("person",)
+
+    def __init__(self, list_mail: WishListByMail):
+        self._list_mail = list_mail
+
+    def run(self, actor: Actor, args: dict) -> dict:
+        person, email, count = self._list_mail.send(actor, args["person"])
+        return {"liste_von": person, "verschickt_an": email, "wuensche": count}
 
 
 class Reserve(WishTool):
@@ -287,6 +303,41 @@ class RevokeApiKeys(ApiKeyTool):
         return {"gesperrt": self._keys.revoke_all(actor.person)}
 
 
+class BirthdayTool(Tool, ABC):
+    def __init__(self, birthdays: BirthdayService):
+        self._birthdays = birthdays
+
+
+class SetBirthday(BirthdayTool):
+    name = "geburtstag_eintragen"
+    description = ("Speichert einen Geburtstag – nur Tag und Monat, nie das Jahr. Für den eigenen Geburtstag den "
+                   "eigenen Namen; andere tragen ihren selbst ein (außer Personen ohne eigenen Login, z.B. Kinder). "
+                   "Mit loeschen=true wird er wieder entfernt.")
+    parameters = {"person": {"type": "string", "description": "Wessen Geburtstag (bei 'mein' der eigene Name)"},
+                  "tag": {"type": "integer", "description": "Tag, 1–31"},
+                  "monat": {"type": "integer", "description": "Monat, 1–12"},
+                  "loeschen": {"type": "boolean", "description": "true = Geburtstag entfernen"}}
+    required = ("person",)
+
+    def run(self, actor: Actor, args: dict) -> dict:
+        if args.get("loeschen"):
+            return {"geburtstag_entfernt": self._birthdays.remove(actor, args["person"]).name}
+        if args.get("tag") is None or args.get("monat") is None:
+            raise ValueError("'tag' und 'monat'")
+        b = self._birthdays.set(actor, args["person"], int(args["tag"]), int(args["monat"]))
+        return {"person": b.person.name, "geburtstag": b.display, "in_tagen": b.in_days}
+
+
+class ShowBirthdays(BirthdayTool):
+    name = "geburtstage_anzeigen"
+    description = ("Zeigt, wer wann Geburtstag hat (Tag und Monat), der nächste zuerst, mit „in_tagen“ (0 = heute). "
+                   "Wer fehlt, hat seinen Geburtstag nicht verraten.")
+
+    def run(self, actor: Actor, args: dict) -> dict:
+        return {"geburtstage": [{"name": b.person.name, "geburtstag": b.display, "in_tagen": b.in_days}
+                                for b in self._birthdays.upcoming()]}
+
+
 class QuestionTool(Tool, ABC):
     def __init__(self, questions: QuestionService):
         self._questions = questions
@@ -333,10 +384,11 @@ class ToolRegistry:
 
     @classmethod
     def standard(cls, wishes: WishService, family: FamilyService, relations: RelationService,
-                 contact: AdminContact, api_keys: ApiKeyService, questions: QuestionService) -> "ToolRegistry":
+                 contact: AdminContact, api_keys: ApiKeyService, questions: QuestionService,
+                 list_mail: WishListByMail, birthdays: BirthdayService) -> "ToolRegistry":
         return cls([ListPersons(family), AddPerson(family), AddWish(wishes), AddTip(wishes), BoughtMyself(wishes), ShowWishes(wishes), Reserve(wishes), Unreserve(wishes),
-                    MyReservations(wishes), EditWish(wishes), RemoveWish(wishes),
-                    AskQuestion(questions), AnswerQuestion(questions),
+                    MyReservations(wishes), EditWish(wishes), RemoveWish(wishes), MailWishList(list_mail),
+                    AskQuestion(questions), AnswerQuestion(questions), SetBirthday(birthdays), ShowBirthdays(birthdays),
                     AddRelation(relations), RemoveRelation(relations), ShowRelatives(relations),
                     ContactAdmin(contact), AboutMe(relations), RequestApiKey(api_keys), RevokeApiKeys(api_keys)])
 

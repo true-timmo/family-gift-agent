@@ -15,6 +15,10 @@ fragen nach den Wünschen anderer („Was wünscht sich Mama?“) und reserviere
 - **Geheimtipps**: Wünsche, die jemand nur nebenbei erwähnt hat, merkt sich die Familie für ihn – er selbst sieht
   sie nie, alle anderen sehen, wer den Tipp gegeben hat
 - **Benachrichtigung per Mail**, wenn ein bereits reservierter Wunsch entfernt wird
+- **Wunschliste per Mail** („Schick mir die Wunschliste von Mama“): als Tabelle an die eigene Adresse – mit
+  demselben Überraschungsschutz wie im Chat
+- **Geburtstage** (freiwillig, nur Tag und Monat): „Mein Geburtstag ist am 14. März“ – die Familie kann fragen,
+  wer wann Geburtstag hat. Für Kinder ohne eigenen Login tragen andere ihn ein
 - **Rückfragen zu Wünschen** („Welche Farbe soll die Tennistasche haben?“): gehen an die wünschende Person (bei Kindern
   ohne Login an die Eltern) und erscheinen ihr einmalig beim nächsten Zugriff – im Chat der App oder über die eigene
   KI (MCP). Die Antwort ergänzt den Wunsch und geht genauso an die fragende Person zurück

@@ -15,6 +15,8 @@ const TOOL_LABELS: Record<string, string> = {
   meine_reservierungen: "Reservierungen angesehen", wunsch_bearbeiten: "Wunsch geändert",
   wunsch_entfernen: "Wunsch entfernt", personen_auflisten: "Familie angesehen",
   rueckfrage_stellen: "Rückfrage geschickt", rueckfrage_beantworten: "Rückfrage beantwortet",
+  wunschliste_mailen: "Liste per Mail geschickt", geburtstag_eintragen: "Geburtstag gespeichert",
+  geburtstage_anzeigen: "Geburtstage angesehen",
 };
 
 interface ChatState {
