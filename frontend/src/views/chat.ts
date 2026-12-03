@@ -37,12 +37,16 @@ export interface ChatElements {
 
 type Voice = "idle" | "recording" | "working";
 
+/** Handy/Tablet: Fokus aufs Eingabefeld klappt dort die Tastatur auf. */
+const isTouch = () => matchMedia("(pointer: coarse)").matches;
+
 export class ChatView extends View<ChatState> {
   private readonly api: Api;
   private readonly el: ChatElements;
   private attachment: Attachment = null;
   private readonly recorder = new VoiceRecorder();
   private voice: Voice = "idle";
+  private dictated = false;      // Text stammt aus der Spracheingabe → nach dem Absenden keine Tastatur aufklappen
   private readonly waveform: Waveform;
 
   constructor(el: ChatElements, api: Api) {
@@ -51,7 +55,7 @@ export class ChatView extends View<ChatState> {
     this.api = api;
     this.waveform = new Waveform(el.wave);
     el.form.addEventListener("submit", (e) => { e.preventDefault(); this.send(); });
-    el.input.addEventListener("input", () => this.fitInput());
+    el.input.addEventListener("input", () => { this.dictated = false; this.fitInput(); });
     // Auf dem Handy bietet das System selbst „Foto aufnehmen“ oder „Fotomediathek“ an
     // Während der Aufnahme wird aus der Kamera ein ✕ zum Verwerfen
     el.photoButton.addEventListener("click", () => {
@@ -59,7 +63,7 @@ export class ChatView extends View<ChatState> {
       else {
         el.photoInput.click();
         // Auf dem Handy bleibt nach der Galerie sonst der Fokusrahmen am Knopf hängen
-        if (matchMedia("(pointer: coarse)").matches) el.photoButton.blur();
+        if (isTouch()) el.photoButton.blur();
       }
     });
     el.photoInput.addEventListener("change", () => {
@@ -72,7 +76,7 @@ export class ChatView extends View<ChatState> {
     el.micButton.addEventListener("click", () => void this.toggleRecording());
     el.input.addEventListener("keydown", (e) => {
       // Enter sendet am Computer; auf dem Handy (Touch) gibt Enter eine neue Zeile
-      if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
+      if (e.key === "Enter" && !e.shiftKey && !isTouch()) {
         e.preventDefault();
         el.form.requestSubmit();
       }
@@ -153,6 +157,7 @@ export class ChatView extends View<ChatState> {
       const { text } = await this.api.transcribe(await blobToDataUrl(recording.blob));
       const draft = this.el.input.value.trim();
       this.el.input.value = draft ? `${draft} ${text}` : text;
+      this.dictated = true;
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) {
         this.showVoiceStatus(e instanceof ApiError ? e.message : "Die Aufnahme ließ sich nicht verarbeiten.", true);
@@ -195,7 +200,7 @@ export class ChatView extends View<ChatState> {
     photoButton.title = photoButton.getAttribute("aria-label") ?? "";
     if (voice === "idle") {
       this.fitInput();
-      if (!matchMedia("(pointer: coarse)").matches) input.focus();
+      if (!isTouch()) input.focus();
     }
     this.updateSend();
   }
@@ -224,7 +229,11 @@ export class ChatView extends View<ChatState> {
     if (this.attachment && this.attachment.state !== "ready") return;
     const photo = this.attachment?.url;
     if (!text && !photo) return;
-    this.setDraft("");
+    // Wer getippt hat, schreibt oft gleich weiter; nach einer Sprachnachricht soll auf dem Handy keine Tastatur aufgehen
+    const refocus = !this.dictated || !isTouch();
+    this.dictated = false;
+    this.el.input.value = "";
+    this.fitInput();
     this.setAttachment(null);
     this.showVoiceStatus("");
     this.el.send.disabled = true;
@@ -256,7 +265,7 @@ export class ChatView extends View<ChatState> {
     });
     show();
     this.updateSend();
-    this.el.input.focus();
+    if (refocus) this.el.input.focus();
   }
 
   private fitInput(): void {
