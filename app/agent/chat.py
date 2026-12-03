@@ -8,7 +8,9 @@ from openai import AsyncOpenAI
 
 from ..config import LlmSettings
 from ..domain.models import Actor
+from ..services import QuestionService
 from ..storage import ChatRepository
+from . import presenter
 from .images import ChatImage
 from .privacy import Pseudonymizer
 from .prompts import SystemPrompt
@@ -19,7 +21,7 @@ log = logging.getLogger("uvicorn.error")
 PHOTO_MARK = "📷"                 # steht im Verlauf statt des Fotos – gespeichert wird nur der Text
 PHOTO_ONLY = "(Foto ohne Text)"
 
-Event = dict   # {"type": "text" | "tool" | "model" | "error" | "done", …} – so geht es per SSE an die Oberfläche
+Event = dict   # {"type": "notice" | "text" | "tool" | "model" | "error" | "done", …} – so geht es per SSE an die Oberfläche
 
 
 @dataclass
@@ -76,13 +78,15 @@ class ChatAgent:
     NO_ANSWER = "Darauf habe ich gerade keine Antwort gefunden. Magst du die Frage etwas anders oder kürzer stellen?"
 
     def __init__(self, client: AsyncOpenAI, settings: LlmSettings, tools: ToolRegistry, history: ChatRepository,
-                 system_prompt: SystemPrompt, privacy: Callable[[], Pseudonymizer]):
+                 system_prompt: SystemPrompt, privacy: Callable[[], Pseudonymizer],
+                 questions: QuestionService | None = None):
         self._client = client
         self._settings = settings
         self._tools = tools
         self._history = history
         self._system_prompt = system_prompt
         self._privacy = privacy      # je Nachricht neu – kennt alle aktuellen Familiennamen
+        self._questions = questions
 
     @staticmethod
     def client_for(settings: LlmSettings) -> AsyncOpenAI:
@@ -93,12 +97,25 @@ class ChatAgent:
             timeout=90,
         )
 
+    def deliver(self, actor: Actor) -> list[str]:
+        """Stellt Rückfragen und Antworten darauf als Nachrichten des Assistenten in den Chatverlauf.
+        Danach sind sie aus der Warteschlange weg (über MCP kommen sie dann nicht nochmal)."""
+        if not self._questions:
+            return []
+        notices = [presenter.notice(m, actor.name) for m in self._questions.take(actor)]
+        for notice in notices:
+            self._history.add(actor.id, "assistant", notice)
+        return notices
+
     async def reply(self, actor: Actor, text: str, image: ChatImage | None = None) -> AsyncIterator[Event]:
-        """Verarbeitet eine Nachricht (optional mit Foto) und liefert Ereignisse: text / tool / model / error / done.
+        """Verarbeitet eine Nachricht (optional mit Foto) und liefert Ereignisse: notice / text / tool / model /
+        error / done. Rückfragen, die seit dem Öffnen der App kamen, stehen vorneweg (notice) – vor der Nachricht.
 
         Ans Modell geht aller Text pseudonymisiert (siehe privacy.py); Nutzer und Verlauf sehen Klartext.
         Ein Foto geht unverändert ans Modell, wird aber nirgends gespeichert.
         """
+        for notice in self.deliver(actor):
+            yield {"type": "notice", "text": notice}
         privacy = self._privacy()
         system = f"{self._system_prompt.for_actor(actor)}\n\n{privacy.instructions}"
         content: str | list[dict] = privacy.mask(text)

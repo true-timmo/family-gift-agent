@@ -160,4 +160,5 @@ async def logout(request: Request, response: Response, c: Container = Depends(co
 
 @router.get("/me")
 async def me(actor: Actor = Depends(current_actor), c: Container = Depends(container)):
+    c.agent.deliver(actor)      # offene Rückfragen erscheinen beim Öffnen der App im Chat
     return {"name": actor.name, "admin": actor.is_admin, "verlauf": c.chat_history.recent(actor.id, limit=50)}

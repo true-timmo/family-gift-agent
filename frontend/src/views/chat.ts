@@ -14,6 +14,7 @@ const TOOL_LABELS: Record<string, string> = {
   reservieren: "Reserviert", reservierung_aufheben: "Reservierung aufgehoben",
   meine_reservierungen: "Reservierungen angesehen", wunsch_bearbeiten: "Wunsch geändert",
   wunsch_entfernen: "Wunsch entfernt", personen_auflisten: "Familie angesehen",
+  rueckfrage_stellen: "Rückfrage geschickt", rueckfrage_beantworten: "Rückfrage beantwortet",
 };
 
 interface ChatState {
@@ -243,6 +244,11 @@ export class ChatView extends View<ChatState> {
 
     try {
       for await (const ev of this.api.chat(text, photo)) {
+        if (ev.type === "notice") {
+          const before = this.state.messages.slice(0, -2);
+          this.update({ messages: [...before, { role: "assistant", text: ev.text }, ...this.state.messages.slice(-2)] });
+          continue;
+        }
         if (ev.type === "text") reply.text += ev.text;
         else if (ev.type === "tool") tools.add(TOOL_LABELS[ev.name] ?? ev.name);
         else if (ev.type === "model") model = ev.model.split("/").pop() ?? "";

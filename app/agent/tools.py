@@ -296,19 +296,17 @@ class AskQuestion(QuestionTool):
     name = "rueckfrage_stellen"
     description = ("Schickt der Person, die sich etwas wünscht, eine Rückfrage zu diesem Wunsch – z.B. nach Größe, "
                    "Farbe oder Variante, wenn das zum Kauf fehlt (bei Kindern ohne eigenen Login an die Eltern). "
-                   "Sie sieht die Frage einmalig, sobald sie ihre eigene KI nutzt; die Antwort kommt genauso zurück "
-                   "und der Wunsch wird ergänzt. Vorher den Wunsch per wuensche_anzeigen nachsehen.")
+                   "Sie sieht die Frage einmalig, sobald sie das nächste Mal die App oder ihre eigene KI nutzt; die "
+                   "Antwort kommt genauso zurück und der Wunsch wird ergänzt. Vorher den Wunsch per wuensche_anzeigen "
+                   "nachsehen.")
     parameters = {**_WISH_ID, "frage": {"type": "string", "description": "Die Frage, kurz und in Ich-Form"}}
     required = ("wunsch_id", "frage")
 
     def run(self, actor: Actor, args: dict) -> dict:
         sent = self._questions.ask(actor, WishTool._wish_id(args), str(args["frage"]))
-        result = {"gesendet_an": [p.name for p in sent.recipients], "wunsch": sent.wish.title,
-                  "hinweis": "Die Frage wird einmalig angezeigt, sobald die Person ihre eigene KI (MCP-Zugang) "
-                             "nutzt. Die Antwort kommt auf demselben Weg zurück, der Wunsch wird ergänzt."}
-        if sent.without_ai:
-            result["ohne_ki_zugang"] = [p.name for p in sent.without_ai]
-        return result
+        return {"gesendet_an": [p.name for p in sent.recipients], "wunsch": sent.wish.title,
+                "hinweis": "Die Frage wird einmalig angezeigt, sobald die Person das nächste Mal die App oder ihre "
+                           "eigene KI nutzt. Die Antwort kommt genauso zurück, der Wunsch wird ergänzt."}
 
 
 class AnswerQuestion(QuestionTool):

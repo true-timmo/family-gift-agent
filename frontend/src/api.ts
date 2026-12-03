@@ -39,6 +39,7 @@ export interface Removal {
 }
 
 export type ChatEvent =
+  | { type: "notice"; text: string }   // Rückfrage/Antwort, die seit dem Öffnen kam – eigene Blase vor der Nachricht
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
   | { type: "model"; model: string }
