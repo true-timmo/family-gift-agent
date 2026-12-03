@@ -1,5 +1,6 @@
 """Mail-Vorlagen: Text- und HTML-Fassung, Escaping."""
 import asyncio
+from email.message import EmailMessage
 
 from app.domain.models import IssuedInvite
 from app.domain.notifications import NewRegistration, WishListMail, WishListRow, WishRemoved
@@ -75,3 +76,47 @@ def test_eigene_wunschliste_ohne_status():
     asyncio.run(m.send_notification(WishListMail("m@example.de", "Mama", "Mama", True, (WishListRow("Rad"),))))
     assert t.messages[0]["Subject"] == "Deine Wunschliste"
     assert "Status" not in html_of(t.messages[0]) and "Status" not in t.last_text()
+
+
+def test_graph_transport_holt_token_einmal_und_sendet_mime():
+    import base64
+    import email
+
+    import httpx
+
+    from app.config import SmtpSettings
+    from app.mail import GraphTransport
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if "oauth2" in request.url.path:
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx.Response(202)
+
+    settings = SmtpSettings(user="post@example.de", sender="post@example.de", graph_tenant_id="t",
+                            graph_client_id="c", graph_client_secret="s")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    m = Mailer(GraphTransport(settings, http), settings.sender, "https://geschenke.example.de")
+    asyncio.run(m.send_notification(WishRemoved("mama@example.de", "Mama", "Lena", "Lena", "Rad")))
+    asyncio.run(m.send_notification(WishRemoved("papa@example.de", "Papa", "Lena", "Lena", "Rad")))
+
+    assert [c.url.path for c in calls] == ["/t/oauth2/v2.0/token", "/v1.0/users/post@example.de/sendMail",
+                                           "/v1.0/users/post@example.de/sendMail"]
+    send = calls[1]
+    assert send.headers["Authorization"] == "Bearer tok"
+    assert email.message_from_bytes(base64.b64decode(send.content))["To"] == "mama@example.de"
+
+
+def test_graph_transport_meldet_fehler():
+    import httpx
+    import pytest
+
+    from app.config import SmtpSettings
+    from app.mail import GraphTransport
+
+    settings = SmtpSettings(user="p@example.de", graph_tenant_id="t", graph_client_id="c", graph_client_secret="s")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(401, text="invalid_client")))
+    with pytest.raises(RuntimeError, match="invalid_client"):
+        asyncio.run(GraphTransport(settings, http).deliver(EmailMessage()))
