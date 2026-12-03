@@ -61,7 +61,9 @@ class GraphTransport:
     async def _send(self, http: httpx.AsyncClient, message: EmailMessage) -> None:
         token = await self._access_token(http)
         url = f"{self.GRAPH}/users/{quote(self._settings.user)}/sendMail"
-        r = await http.post(url, content=base64.b64encode(message.as_bytes()),
+        # Graph erwartet MIME mit CRLF – mit bloßem LF zerfallen quoted-printable-Zeilen („=“-Reste, kaputte Links)
+        mime = message.as_bytes(policy=message.policy.clone(linesep="\r\n"))
+        r = await http.post(url, content=base64.b64encode(mime),
                             headers={"Authorization": f"Bearer {token}", "Content-Type": "text/plain"})
         if r.status_code != 202:
             raise RuntimeError(f"Graph sendMail fehlgeschlagen ({r.status_code}): {r.text[:300]}")

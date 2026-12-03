@@ -106,7 +106,9 @@ def test_graph_transport_holt_token_einmal_und_sendet_mime():
                                            "/v1.0/users/post@example.de/sendMail"]
     send = calls[1]
     assert send.headers["Authorization"] == "Bearer tok"
-    assert email.message_from_bytes(base64.b64decode(send.content))["To"] == "mama@example.de"
+    mime = base64.b64decode(send.content)
+    assert email.message_from_bytes(mime)["To"] == "mama@example.de"
+    assert mime.count(b"\n") == mime.count(b"\r\n")   # durchgehend CRLF, sonst zerlegt Exchange quoted-printable
 
 
 def test_graph_transport_meldet_fehler():
