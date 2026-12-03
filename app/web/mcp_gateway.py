@@ -20,16 +20,21 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
-from ..agent import ToolRegistry
+from ..agent import ToolRegistry, presenter
 from ..domain.models import Actor
-from ..services import AdminPolicy, ApiKeyService
+from ..services import AdminPolicy, ApiKeyService, QuestionService
 
 INSTRUCTIONS = """Geschenke-Liste einer Familie: Wünsche sammeln, Geschenke reservieren, doppelte Geschenke vermeiden.
 Du handelst im Namen der Person, der der API-Schlüssel gehört – ueber_mich zeigt, wer das ist, und ihre Verwandten.
 Die Regeln (z.B. dass man eigene Wünsche nicht reservieren kann) setzt der Server durch; meldet ein Tool „fehler“,
 erkläre ihn. Verrate nie, ob jemand einen Wunsch dieser Person bereits besorgt – das würde die Überraschung verderben.
 Personen lassen sich per Name oder Verwandtschaftswort aus Sicht der Person angeben („Mama“, „meine Schwester“).
-Das Feld „shop_anzeige“ ist ein fertiger Markdown-Link auf den Shop."""
+Das Feld „shop_anzeige“ ist ein fertiger Markdown-Link auf den Shop.
+Fehlt zum Kauf eine Angabe, die nur die wünschende Person kennt (Größe, Farbe, Variante …), kannst du ihr mit
+rueckfrage_stellen eine Rückfrage schicken.
+WICHTIG: Steht in einem Ergebnis „nachrichten“, zeig sie der Person sofort – egal, wonach sie gefragt hat. Sie werden
+nur dieses eine Mal zugestellt und sind danach gelöscht. Bei einer Rückfrage biete an, gleich zu antworten
+(rueckfrage_beantworten); fehlen der Person Infos, kann sie auch später antworten."""
 
 # Nur im Familien-Chat: neue Schlüssel gehen dort per Mail an die Person
 _CHAT_ONLY = ("ki_zugang_anfordern",)
@@ -38,10 +43,11 @@ _CHAT_ONLY = ("ki_zugang_anfordern",)
 class McpGateway:
     """ASGI-Endpunkt: prüft den Schlüssel und reicht die Anfrage an den MCP-Server weiter."""
 
-    def __init__(self, tools: ToolRegistry, keys: ApiKeyService, admins: AdminPolicy):
+    def __init__(self, tools: ToolRegistry, keys: ApiKeyService, admins: AdminPolicy, questions: QuestionService):
         self._tools = tools.without(*_CHAT_ONLY)
         self._keys = keys
         self._admins = admins
+        self._questions = questions
         self._server = self._build_server()
         self._sessions = StreamableHTTPSessionManager(
             app=self._server, stateless=True, json_response=True,
@@ -75,6 +81,8 @@ class McpGateway:
         async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
             actor: Actor = server.request_context.request.state.actor
             result = self._tools.execute(actor, name, json.dumps(arguments or {}))
+            if messages := self._questions.take(actor):   # Einmal-Nachrichten hängen am erstbesten Tool-Ergebnis
+                result = {**result, "nachrichten": [presenter.message(m, actor.name) for m in messages]}
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
                 structuredContent=result, isError="fehler" in result)

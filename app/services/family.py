@@ -2,6 +2,7 @@
 from ..domain.errors import ConflictError, PermissionDeniedError
 from ..domain.models import FamilyMember, Person, PersonRemoval
 from ..storage import (ApiKeyRepository, ChatRepository, Database, InviteRepository, LoginCodeRepository, MailLog,
+                       MessageRepository,
                        PasskeyRepository, PersonRepository, RelationRepository, SessionRepository, WishRepository)
 from .directory import EmailDirectory, RemovalNotices
 
@@ -49,13 +50,13 @@ class PersonRemovalService:
     - Ihre Wünsche werden gelöscht; wer davon etwas reserviert hatte, wird benachrichtigt.
     - Ihre eigenen Reservierungen werden freigegeben (Geschenke sind wieder offen).
     - Wünsche und Einladungen, die sie für andere angelegt hat, bleiben – sie gelten dann als vom Admin.
-    - Sitzungen, KI-Zugänge, Face-ID-Zugänge, Chatverlauf, Codes und Verwandtschaftsangaben verschwinden.
+    - Sitzungen, KI-Zugänge, Face-ID-Zugänge, Chatverlauf, offene Rückfragen, Codes und Verwandtschaftsangaben verschwinden.
     """
 
     def __init__(self, db: Database, persons: PersonRepository, wishes: WishRepository, invites: InviteRepository,
                  codes: LoginCodeRepository, mail_log: MailLog, sessions: SessionRepository, chat: ChatRepository,
                  relations: RelationRepository, api_keys: ApiKeyRepository, passkeys: PasskeyRepository,
-                 notices: RemovalNotices):
+                 messages: MessageRepository, notices: RemovalNotices):
         self._db = db
         self._persons = persons
         self._wishes = wishes
@@ -67,6 +68,7 @@ class PersonRemovalService:
         self._relations = relations
         self._api_keys = api_keys
         self._passkeys = passkeys
+        self._messages = messages
         self._notices = notices
 
     def remove(self, admin: Person, name: str) -> PersonRemoval:
@@ -83,6 +85,7 @@ class PersonRemovalService:
         return PersonRemoval(person.name, wishes_deleted=len(wishes), reservations_released=released)
 
     def _delete_traces(self, person: Person, successor: Person) -> None:
+        self._messages.delete_all_for(person.id)          # vor den Wünschen, auf die sie verweisen
         self._wishes.delete_all_of(person.id)
         self._wishes.transfer_created_by(person.id, successor.id)
         self._invites.delete_all_for(person.id)

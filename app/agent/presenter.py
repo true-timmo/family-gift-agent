@@ -2,7 +2,7 @@
 
 Hier entscheidet sich auch, was das Modell NICHT erfährt – z.B. wer einen eigenen Wunsch besorgt.
 """
-from ..domain.models import ListedWish, Reservation, Wish, WishDetails, WishList
+from ..domain.models import ListedWish, Message, MessageKind, Reservation, Wish, WishDetails, WishList
 
 # Feldname im Chat → Attribut von WishDetails (gilt für Tool-Argumente und Ergebnisse)
 WISH_FIELDS = {"titel": "title", "beschreibung": "description", "shop": "shop", "link": "url", "preis": "price"}
@@ -51,3 +51,17 @@ def _listed(entry: ListedWish) -> dict:
 
 def reservation(w: Wish) -> dict:
     return wish(w, fuer=w.person_name)
+
+
+def message(m: Message, recipient: str) -> dict:
+    """Einmal-Nachricht, wie sie die KI der Empfängerin zu sehen bekommt."""
+    # Bei Kindern ohne Login fragen/antworten die Eltern – dann dazusagen, wessen Wunsch es ist
+    involved = recipient if m.kind == MessageKind.QUESTION else m.sender_name
+    about = f"„{m.wish_title}“" + ("" if m.wish_person_name == involved else f" (Wunsch von {m.wish_person_name})")
+    if m.kind == MessageKind.QUESTION:
+        return {"art": "rückfrage", "von": m.sender_name, "wunsch_id": m.wish_id, "wunsch": m.wish_title,
+                "text": f"{m.sender_name} möchte zu {about} wissen: {m.text}",
+                "antworten_mit": f"rueckfrage_beantworten (wunsch_id={m.wish_id}, an={m.sender_name})"}
+    return {"art": "antwort", "von": m.sender_name, "wunsch_id": m.wish_id, "wunsch": m.wish_title,
+            "text": f"{m.sender_name} hat deine Rückfrage zu {about} beantwortet: „{m.text}“"
+                    + (". Der Wunsch ist ergänzt." if not m.wish_deleted else "")}

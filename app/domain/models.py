@@ -106,6 +106,23 @@ class WishList:
     entries: list[ListedWish]
 
 
+class MessageKind(StrEnum):
+    QUESTION = "rueckfrage"
+    ANSWER = "antwort"
+
+
+@dataclass(frozen=True)
+class Message:
+    """Einmal-Nachricht zu einem Wunsch – wird beim Zustellen gelöscht."""
+    kind: MessageKind
+    sender_name: str
+    wish_id: int
+    wish_title: str
+    wish_person_name: str            # wer sich das wünscht
+    text: str
+    wish_deleted: bool = False
+
+
 @dataclass(frozen=True)
 class Invite:
     token_hash: str

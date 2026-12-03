@@ -15,6 +15,10 @@ fragen nach den Wünschen anderer („Was wünscht sich Mama?“) und reserviere
 - **Geheimtipps**: Wünsche, die jemand nur nebenbei erwähnt hat, merkt sich die Familie für ihn – er selbst sieht
   sie nie, alle anderen sehen, wer den Tipp gegeben hat
 - **Benachrichtigung per Mail**, wenn ein bereits reservierter Wunsch entfernt wird
+- **Rückfragen zu Wünschen** („Welche Farbe soll die Tennistasche haben?“): gehen an die wünschende Person (bei Kindern
+  ohne Login an die Eltern) und erscheinen ihr einmalig beim nächsten Zugriff über die eigene KI (MCP). Die Antwort
+  ergänzt den Wunsch und geht genauso an die fragende Person zurück. Nachrichten werden beim Anzeigen gelöscht –
+  es gibt keinen Verlauf
 - **Fotos im Chat**: z.B. eine Katalogseite fotografieren – das Sprachmodell liest Artikel, Größe, Preis und Shop ab
   und trägt den Wunsch ein. Die App verkleinert das Foto vorher (ohne Standortdaten); gespeichert wird es nicht.
 - **Spracheingabe**: aufs Mikrofon tippen und sprechen (Deutsch oder Englisch). Ein günstiges Spracherkennungs-Modell
