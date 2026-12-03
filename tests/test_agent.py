@@ -72,7 +72,7 @@ def test_system_prompt_und_ausweichmodelle(fam):
                                      "reasoning": {"max_tokens": ChatAgent.REASONING_TOKENS}}
     assert request["tool_choice"] == "auto"
     system = request["messages"][0]["content"]
-    assert f"Du sprichst gerade mit: Person{fam.ids['Mama']}" in system and "ist Admin" in system
+    assert f"Du sprichst gerade mit: PERSON_{fam.ids['Mama']}" in system and "ist Admin" in system
     assert "Wunsch | Details | Shop | Preis" in system and "Größe, Farbe" in system
 
 
