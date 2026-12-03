@@ -50,5 +50,4 @@ def _listed(entry: ListedWish) -> dict:
 
 
 def reservation(w: Wish) -> dict:
-    hint = {"hinweis": "wurde von der Person von ihrer Liste entfernt"} if w.is_deleted else {}
-    return wish(w, fuer=w.person_name, **hint)
+    return wish(w, fuer=w.person_name)
