@@ -7,7 +7,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescap
 
 from ..domain.models import IssuedInvite
 from ..domain.notifications import (AdminMessage, ApiKeyExpiring, ApiKeyIssued, ComeBackReminder, NewRegistration,
-                                    Notification, WishRemoved)
+                                    Notification, WishListMail, WishRemoved)
 from .transport import MailTransport
 
 
@@ -57,6 +57,8 @@ class Mailer:
                                  valid_until=_date(notification.expires_at))
             case ComeBackReminder():
                 await self._send_come_back(notification)
+            case WishListMail():
+                await self._send_wish_list(notification)
 
     async def _send_wish_removed(self, n: WishRemoved) -> None:
         where = ("von der eigenen Wunschliste" if n.wished_by == n.removed_by
@@ -84,6 +86,13 @@ class Mailer:
         subject = f"{what} auf der Geschenke-Liste" if total else "Schau mal wieder auf die Geschenke-Liste"
         await self._send(n.recipient_email, subject, "come_back", name=n.recipient_name, new_wishes=n.new_wishes,
                          total=total)
+
+    async def _send_wish_list(self, n: WishListMail) -> None:
+        subject = "Deine Wunschliste" if n.is_own else f"Die Wunschliste von {n.person_name}"
+        rows = [{"row": r, "link": r.url if r.url and r.url.startswith(("http://", "https://")) else None}
+                for r in n.rows]
+        await self._send(n.recipient_email, subject, "wish_list", name=n.recipient_name, person=n.person_name,
+                         is_own=n.is_own, rows=rows)
 
     async def _send_api_key(self, n: ApiKeyIssued) -> None:
         endpoint = f"{self._app_url}/mcp"

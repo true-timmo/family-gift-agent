@@ -1,0 +1,29 @@
+{% extends "layout.txt" %}
+{% block body %}
+Hallo {{ name }},
+
+hier ist {{ "deine Wunschliste" if is_own else "die Wunschliste von " ~ person }}:
+{% for item in rows %}
+{% set r = item.row %}
+
+- {{ r.title }}{% if r.price %} ({{ r.price }}){% endif %}
+
+{% if r.description %}
+  {{ r.description }}
+{% endif %}
+{% if r.tip_from %}
+  Tipp von {{ r.tip_from }}
+{% endif %}
+{% if r.shop or item.link %}
+  {{ r.shop or "Shop" }}{% if item.link %}: {{ item.link }}{% endif %}
+
+{% endif %}
+{% if not is_own %}
+  Status: {{ r.status }}
+{% endif %}
+{% endfor %}
+
+{% if not is_own %}
+Stand: jetzt gerade. Reservieren geht in der App – so bekommt niemand dasselbe Geschenk doppelt.
+{% endif %}
+{% endblock %}

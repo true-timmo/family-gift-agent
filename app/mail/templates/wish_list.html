@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% block width %}640px{% endblock %}
+{% block body %}
+{% set cell = "padding:8px 10px;border-bottom:1px solid #eadfd6;vertical-align:top;text-align:left" %}
+<p style="font-size:18px">Hallo {{ name }},</p>
+<p style="font-size:18px">hier ist {% if is_own %}deine Wunschliste{% else %}die Wunschliste von <strong>{{ person }}</strong>{% endif %}:</p>
+<table style="width:100%;border-collapse:collapse;font-size:15px;margin:16px 0">
+<tr style="background:#f6efe9">
+<th style="{{ cell }}">Wunsch</th><th style="{{ cell }}">Details</th><th style="{{ cell }}">Shop</th><th style="{{ cell }}">Preis</th>{% if not is_own %}<th style="{{ cell }}">Status</th>{% endif %}
+</tr>
+{% for item in rows %}
+{% set r = item.row %}
+<tr>
+<td style="{{ cell }}"><strong>{{ r.title }}</strong></td>
+<td style="{{ cell }}">{{ r.description or "–" }}{% if r.tip_from %}<br><span style="color:#7a716a">🤫 Tipp von {{ r.tip_from }}</span>{% endif %}</td>
+<td style="{{ cell }}">{% if item.link %}<a href="{{ item.link }}" style="color:#b4432f">{{ r.shop or "Zum Shop" }}</a>{% else %}{{ r.shop or "–" }}{% endif %}</td>
+<td style="{{ cell }};white-space:nowrap">{{ r.price or "–" }}</td>
+{% if not is_own %}<td style="{{ cell }}">{{ r.status }}</td>{% endif %}
+</tr>
+{% endfor %}
+</table>
+{% if not is_own %}
+<p style="color:#7a716a;font-size:14px">Stand: jetzt gerade. Reservieren geht in der App – so bekommt niemand dasselbe Geschenk doppelt.</p>
+{% endif %}
+<p style="margin:28px 0"><a href="{{ app_url }}" style="display:inline-block;background:#b4432f;color:#fff;
+text-decoration:none;font-size:20px;font-weight:600;padding:14px 28px;border-radius:12px">Zur Geschenke-Liste</a></p>
+{% endblock %}

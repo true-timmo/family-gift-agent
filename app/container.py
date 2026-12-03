@@ -17,6 +17,7 @@ from .domain.notifications import Notifier
 from .mail import BackgroundMailNotifier, ConsoleTransport, Mailer, MailTransport, SmtpTransport
 from .services import (AdminContact, AdminPolicy, ApiKeyService, EmailDirectory, FamilyService, InvitationService, LoginCodeService,
                        MailRateLimiter, Guardianship, PasskeyService, PersonRemovalService, PersonResolver, Presence, QuestionService, RelationService, RemovalNotices,
+                       BirthdayService, WishListByMail,
                        SessionService, WishService)
 from .storage import (ApiKeyRepository, ChatRepository, Database, InviteRepository, LoginCodeRepository, MailLog,
                       MessageRepository,
@@ -72,8 +73,10 @@ class Container:
         self.api_keys = ApiKeyService(api_keys, mail_limit, self.notifier, settings.api_key_days,
                                       self.presence)
 
+        self.list_mail = WishListByMail(self.wishes, mail_limit, self.notifier)
+        self.birthdays = BirthdayService(persons, resolver)
         self.tools = ToolRegistry.standard(self.wishes, self.family, self.relations, self.admin_contact,
-                                           self.api_keys, self.questions)
+                                           self.api_keys, self.questions, self.list_mail, self.birthdays)
         self.agent = ChatAgent(llm_client or ChatAgent.client_for(settings.llm), settings.llm, self.tools,
                                self.chat_history, SystemPrompt(self.family, self.relations, self.admins),
                                privacy=lambda: Pseudonymizer(self.family.persons()), questions=self.questions)

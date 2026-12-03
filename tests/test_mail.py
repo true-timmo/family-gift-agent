@@ -2,7 +2,7 @@
 import asyncio
 
 from app.domain.models import IssuedInvite
-from app.domain.notifications import NewRegistration, WishRemoved
+from app.domain.notifications import NewRegistration, WishListMail, WishListRow, WishRemoved
 from app.mail import Mailer
 from tests.conftest import RecordingTransport
 
@@ -54,3 +54,24 @@ def test_neuregistrierung_nur_mit_admin_adresse():
     m, t = mailer(admin_email="admin@example.de")
     asyncio.run(m.send_notification(NewRegistration("Gisela", invited_by="Timmo")))
     assert t.messages[0]["Subject"] == "Neu dabei: Gisela" and "eingeladen von Timmo" in t.last_text()
+
+
+def test_wunschliste_als_tabelle():
+    m, t = mailer()
+    rows = (WishListRow("Pfanne", "28 cm", "Manufactum", "https://example.de/pfanne", "59 €", "besorgt Lena"),
+            WishListRow("<b>Buch</b>", url="javascript:alert(1)", status="offen", tip_from="Papa"))
+    asyncio.run(m.send_notification(WishListMail("mama@example.de", "Mama", "Oma", False, rows)))
+    msg = t.messages[0]
+    assert msg["To"] == "mama@example.de" and msg["Subject"] == "Die Wunschliste von Oma"
+    html = html_of(msg)
+    assert "<table" in html and "<th" in html and "Status</th>" in html
+    assert '<a href="https://example.de/pfanne"' in html and "besorgt Lena" in html and "🤫 Tipp von Papa" in html
+    assert "&lt;b&gt;Buch" in html and "javascript:" not in html
+    assert "- Pfanne (59 €)" in t.last_text() and "Manufactum: https://example.de/pfanne" in t.last_text()
+
+
+def test_eigene_wunschliste_ohne_status():
+    m, t = mailer()
+    asyncio.run(m.send_notification(WishListMail("m@example.de", "Mama", "Mama", True, (WishListRow("Rad"),))))
+    assert t.messages[0]["Subject"] == "Deine Wunschliste"
+    assert "Status" not in html_of(t.messages[0]) and "Status" not in t.last_text()

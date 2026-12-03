@@ -148,3 +148,23 @@ def test_shop_als_link():
     assert shop_markdown(None, None) is None
     assert shop_markdown("Laden", "javascript:alert(1)") == "Laden"          # nur http(s)-Links
     assert shop_markdown("A [B]", "https://x.de/a b(c)") == "[A (B)](https://x.de/a%20b(c%29)"
+
+
+def test_wunschliste_per_mail_an_eigene_adresse(fam):
+    fam.add_wish("Mama", "Oma", "Wärmflasche", preis="20 €")
+    w = fam.add_wish("Mama", "Oma", "Schal")
+    fam.call("Papa", "reservieren", wunsch_id=w)
+    fam.call("Papa", "geheimtipp_eintragen", person="Mama", titel="Kette")
+    fam.add_wish("Mama", "Mama", "Buch")
+
+    r = fam.call("Lena", "wunschliste_mailen", person="Oma")
+    assert r == {"liste_von": "Oma", "verschickt_an": "l***@example.de", "wuensche": 2}
+    [mail] = fam.notifier.sent
+    assert mail.recipient_email == "lena@example.de" and not mail.is_own
+    assert [(row.title, row.status) for row in mail.rows] == [("Wärmflasche", "offen"), ("Schal", "besorgt Papa")]
+
+    fam.call("Mama", "wunschliste_mailen", person="Mama")
+    own = fam.notifier.sent[-1]
+    assert own.is_own and [(row.title, row.status) for row in own.rows] == [("Buch", None)]   # ohne Tipp und Status
+    assert "fehler" in fam.call("Mama", "wunschliste_mailen", person="Mama")             # Mail-Limit
+    assert "fehler" in fam.call("Lena", "wunschliste_mailen", person="Papa")             # leere Liste: keine Mail

@@ -57,7 +57,29 @@ class ComeBackReminder:
     new_wishes: tuple[tuple[str, int], ...]   # (Name, Anzahl neuer Wünsche) seit dem letzten Besuch
 
 
-Notification = WishRemoved | NewRegistration | AdminMessage | ApiKeyIssued | ApiKeyExpiring | ComeBackReminder
+@dataclass(frozen=True)
+class WishListRow:
+    title: str
+    description: str | None = None
+    shop: str | None = None
+    url: str | None = None
+    price: str | None = None
+    status: str | None = None        # nur bei fremden Listen: offen / von dir reserviert / besorgt <Name>
+    tip_from: str | None = None      # Geheimtipp – von wem
+
+
+@dataclass(frozen=True)
+class WishListMail:
+    """Jemand möchte eine Wunschliste per Mail – sie geht immer an die eigene Adresse."""
+    recipient_email: str
+    recipient_name: str
+    person_name: str                 # wessen Liste
+    is_own: bool
+    rows: tuple[WishListRow, ...]
+
+
+Notification = (WishRemoved | NewRegistration | AdminMessage | ApiKeyIssued | ApiKeyExpiring | ComeBackReminder
+                | WishListMail)
 
 
 class Notifier(Protocol):
