@@ -104,7 +104,7 @@ class Mailer:
         context |= {"app_url": self._app_url, "reply_to": reply_to}
         message = EmailMessage()
         message["Subject"] = subject
-        message["From"] = formataddr(("Geschenke", self._sender))
+        message["From"] = formataddr(("Geschenke App", self._sender))
         message["To"] = to
         if reply_to:
             message["Reply-To"] = reply_to
