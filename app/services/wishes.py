@@ -91,8 +91,8 @@ class WishService:
         return self._wishes.require(wish_id)
 
     def remove(self, actor: Actor, wish_id: int) -> Wish:
-        """Soft-Delete: wer den Wunsch reserviert hat, sieht in seinen Reservierungen einen Hinweis
-        und bekommt eine Mail. Wer das ist, erfährt die entfernende Person nicht."""
+        """Soft-Delete: eine Reservierung wird freigegeben, wer reserviert hatte, bekommt eine Mail.
+        Wer das ist, erfährt die entfernende Person nicht."""
         with self._db.transaction():
             wish = self._require(actor, wish_id)
             self._check_editable(wish, actor)

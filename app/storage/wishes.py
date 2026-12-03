@@ -48,9 +48,10 @@ class WishRepository:
         return [(r["name"], r["n"]) for r in rows]
 
     def reserved_by(self, person_id: int) -> list[Wish]:
-        """Was jemand besorgt – auch inzwischen entfernte Wünsche (für den Hinweis)."""
+        """Was jemand besorgt (nur Wünsche, die noch auf der Liste stehen)."""
         return [_wish(r) for r in self._db.all(
-            f"{_SELECT} WHERE w.reserved_by = ? ORDER BY p.name, w.created_at", (person_id,))]
+            f"{_SELECT} WHERE w.reserved_by = ? AND w.deleted_at IS NULL ORDER BY p.name, w.created_at",
+            (person_id,))]
 
     def try_reserve(self, wish_id: int, person_id: int) -> bool:
         """Reserviert nur, wenn noch frei – so gewinnt bei gleichzeitigen Anfragen genau eine."""
@@ -67,7 +68,9 @@ class WishRepository:
             self._db.execute(f"UPDATE wishes SET {sets} WHERE id = ?", (*changes.values(), wish_id))
 
     def soft_delete(self, wish_id: int) -> None:
-        self._db.execute("UPDATE wishes SET deleted_at = ? WHERE id = ?", (now(), wish_id))
+        """Entfernt den Wunsch von der Liste und gibt eine Reservierung frei."""
+        self._db.execute("UPDATE wishes SET deleted_at = ?, reserved_by = NULL, reserved_at = NULL WHERE id = ?",
+                         (now(), wish_id))
 
     # --- beim Entfernen einer Person ---
 
