@@ -7,6 +7,7 @@ from app.config import Settings
 from app.container import Container
 from app.domain.models import Actor, WishDetails
 from app.domain.notifications import WishRemoved
+from app.storage import Database
 
 
 def test_wunsch_eintragen_und_anzeigen(fam):
@@ -74,8 +75,7 @@ def test_bearbeiten_und_entfernen_nur_berechtigt(fam):
     fam.call("Mama", "reservieren", wunsch_id=w)
     assert "fehler" in fam.call("Lena", "wunsch_entfernen", wunsch_id=w)
     assert fam.call("Papa", "wunsch_entfernen", wunsch_id=w)["entfernt"]
-    # Mama bekommt einen Hinweis, dass der reservierte Wunsch entfernt wurde
-    assert "hinweis" in fam.call("Mama", "meine_reservierungen")["reservierungen"][0]
+    assert fam.call("Mama", "meine_reservierungen") == {"reservierungen": []}   # Reservierung ist aufgehoben
 
 
 def test_unbekannte_person_und_kaputte_argumente(fam):
@@ -111,6 +111,15 @@ def test_entfernen_benachrichtigt_wer_reserviert_hat(fam):
     assert fam.notifier.sent == [WishRemoved(recipient_email="mama@example.de", recipient_name="Mama",
                                              wished_by="Papa", removed_by="Papa", title="Pfanne")]
     assert "Mama" not in json.dumps(result)          # das Modell (und damit Papa) erfährt nicht, wer
+    assert fam.db.scalar("SELECT reserved_by FROM wishes WHERE id = ?", (w,)) is None
+
+
+def test_alte_reservierungen_an_entfernten_wuenschen_werden_freigegeben(fam, tmp_path):
+    w = fam.add_wish("Papa", "Papa", "Pfanne")
+    fam.call("Mama", "reservieren", wunsch_id=w)
+    fam.db.execute("UPDATE wishes SET deleted_at = 1 WHERE id = ?", (w,))   # Stand vor dem Fix
+    db = Database(str(tmp_path / "test.db"))
+    assert db.scalar("SELECT reserved_by FROM wishes WHERE id = ?", (w,)) is None
 
 
 def test_entfernen_ohne_reservierung_keine_mail(fam):

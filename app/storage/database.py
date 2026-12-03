@@ -172,6 +172,9 @@ class Database:
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
                 if backfill := self._BACKFILL.get((table, column)):
                     self._conn.execute(backfill)
+        # Früher blieben Reservierungen an entfernten Wünschen hängen – die Mail ging damals schon raus
+        self._conn.execute("UPDATE wishes SET reserved_by = NULL, reserved_at = NULL "
+                           "WHERE deleted_at IS NOT NULL AND reserved_by IS NOT NULL")
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         return self._conn.execute(sql, params)
