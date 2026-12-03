@@ -14,7 +14,7 @@ from .agent.privacy import Pseudonymizer
 from .agent.speech import Transcriber
 from .config import Settings
 from .domain.notifications import Notifier
-from .mail import BackgroundMailNotifier, ConsoleTransport, Mailer, MailTransport, SmtpTransport
+from .mail import BackgroundMailNotifier, ConsoleTransport, GraphTransport, Mailer, MailTransport, SmtpTransport
 from .services import (AdminContact, AdminPolicy, ApiKeyService, EmailDirectory, FamilyService, InvitationService, LoginCodeService,
                        MailRateLimiter, Guardianship, PasskeyService, PersonRemovalService, PersonResolver, Presence, QuestionService, RelationService, RemovalNotices,
                        BirthdayService, WishListByMail,
@@ -46,7 +46,7 @@ class Container:
         messages = MessageRepository(db)
         self.chat_history = ChatRepository(db)
 
-        transport = mail_transport or (ConsoleTransport() if settings.smtp.debug else SmtpTransport(settings.smtp))
+        transport = mail_transport or self._mail_transport(settings)
         self.mailer = Mailer(transport, settings.smtp.sender, settings.app_url, settings.admin_email)
         self.notifier = notifier or BackgroundMailNotifier(self.mailer, log)
 
@@ -81,3 +81,11 @@ class Container:
                                self.chat_history, SystemPrompt(self.family, self.relations, self.admins),
                                privacy=lambda: Pseudonymizer(self.family.persons()), questions=self.questions)
         self.speech = Transcriber(speech_client or Transcriber.client_for(settings.llm), settings.llm.speech_models)
+
+    @staticmethod
+    def _mail_transport(settings: Settings) -> MailTransport:
+        if settings.smtp.debug:
+            return ConsoleTransport()
+        if settings.smtp.uses_graph:
+            return GraphTransport(settings.smtp)
+        return SmtpTransport(settings.smtp)

@@ -19,10 +19,18 @@ class SmtpSettings:
     password: str = ""
     sender: str = ""
     debug: bool = False          # MAIL_DEBUG=1: Mails ins Log statt verschicken (lokale Tests)
+    # Microsoft Graph statt SMTP (App-Registrierung mit Mail.Send) – nötig, wenn das Postfach kein SMTP-Passwort annimmt
+    graph_tenant_id: str = ""
+    graph_client_id: str = ""
+    graph_client_secret: str = ""
+
+    @property
+    def uses_graph(self) -> bool:
+        return bool(self.graph_tenant_id and self.graph_client_id and self.graph_client_secret)
 
     @property
     def configured(self) -> bool:
-        return bool(self.user and self.password)
+        return bool(self.user and (self.password or self.uses_graph))
 
     @classmethod
     def from_env(cls) -> "SmtpSettings":
@@ -34,6 +42,9 @@ class SmtpSettings:
             password=os.environ.get("SMTP_PASSWORD", ""),
             sender=_env("MAIL_FROM") or user,
             debug=_env("MAIL_DEBUG") == "1",
+            graph_tenant_id=_env("GRAPH_TENANT_ID"),
+            graph_client_id=_env("GRAPH_CLIENT_ID"),
+            graph_client_secret=os.environ.get("GRAPH_CLIENT_SECRET", ""),
         )
 
 

@@ -70,7 +70,7 @@ app/
   storage/     SQLite: Database (Transaktionen) und je Tabelle ein Repository – nur SQL, keine Regeln
   services/    Die Regeln: Wünsche & Reservierungen, Login-Codes, Sitzungen, Einladungen, Familie
   agent/       Chat mit OpenRouter: Tool-Klassen, Presenter (was das Modell sieht), System-Prompt
-  mail/        Mailer mit Jinja2-Vorlagen (templates/: je Mail .txt + .html), SMTP oder Log
+  mail/        Mailer mit Jinja2-Vorlagen (templates/: je Mail .txt + .html), SMTP, Microsoft Graph oder Log
   web/         FastAPI: Router, Abhängigkeiten, Cookie, IP-Sperre, Fehler → HTTP-Status
   container.py Setzt alles zusammen – hier entsteht jedes Objekt (Composition Root)
   main.py      Einstieg für uvicorn
