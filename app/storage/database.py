@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS passkey_challenges (
 );
 
 -- Einmal-Nachrichten (Rückfragen zu Wünschen und Antworten darauf): werden beim nächsten Zugriff der
--- Empfängerin über ihre eigene KI (MCP) angezeigt und dabei gelöscht – einen Verlauf gibt es bewusst nicht.
+-- Empfängerin in der App oder über ihre eigene KI (MCP) angezeigt und dabei gelöscht – einen Verlauf gibt es bewusst nicht.
 CREATE TABLE IF NOT EXISTS messages (
     id            INTEGER PRIMARY KEY,
     recipient_id  INTEGER NOT NULL REFERENCES persons(id),

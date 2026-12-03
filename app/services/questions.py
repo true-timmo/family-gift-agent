@@ -1,14 +1,15 @@
 """Rückfragen zu Wünschen: „Welche Farbe soll die Tennistasche haben?“
 
 Die Frage geht an die Person, die sich das wünscht (bei Kindern ohne Login an die Eltern), und wird ihr beim
-nächsten Zugriff über die eigene KI (MCP) einmal angezeigt. Die Antwort ergänzt den Wunsch und geht genauso
-einmalig an die fragende Person zurück. Nachrichten werden beim Zustellen gelöscht – es gibt keinen Verlauf.
+nächsten Zugriff einmal angezeigt – im Chat der App oder über die eigene KI (MCP), je nachdem, was zuerst
+kommt. Die Antwort ergänzt den Wunsch und geht genauso einmalig an die fragende Person zurück. Nachrichten werden
+beim Zustellen gelöscht (in der App stehen sie danach nur noch im Chatverlauf der Person).
 """
 from dataclasses import dataclass
 
 from ..domain.errors import ConflictError, DomainError, NotFoundError, PermissionDeniedError
 from ..domain.models import Actor, Message, MessageKind, Person, Wish, WishDetails
-from ..storage import ApiKeyRepository, Database, MessageRepository, PersonRepository, WishRepository
+from ..storage import Database, MessageRepository, PersonRepository, WishRepository
 from .relations import Guardianship, PersonResolver
 
 
@@ -16,21 +17,19 @@ from .relations import Guardianship, PersonResolver
 class SentQuestion:
     wish: Wish
     recipients: list[Person]
-    without_ai: list[Person]      # haben gerade keinen gültigen KI-Zugang – die Frage wartet, bis sie einen nutzen
 
 
 class QuestionService:
     MAX_LENGTH = 500
 
     def __init__(self, db: Database, persons: PersonRepository, wishes: WishRepository, messages: MessageRepository,
-                 resolver: PersonResolver, guardians: Guardianship, api_keys: ApiKeyRepository):
+                 resolver: PersonResolver, guardians: Guardianship):
         self._db = db
         self._persons = persons
         self._wishes = wishes
         self._messages = messages
         self._resolver = resolver
         self._guardians = guardians
-        self._api_keys = api_keys
 
     def ask(self, actor: Actor, wish_id: int, question: str) -> SentQuestion:
         text = self._text(question, "Frage")
@@ -44,7 +43,7 @@ class QuestionService:
         with self._db.transaction():
             for person in recipients:
                 self._messages.add(person.id, actor.id, wish.id, MessageKind.QUESTION, text)
-        return SentQuestion(wish, recipients, [p for p in recipients if not self._api_keys.count_valid(p.id)])
+        return SentQuestion(wish, recipients)
 
     def answer(self, actor: Actor, wish_id: int, to: str, answer: str, details: WishDetails) -> Wish:
         """Ergänzt den Wunsch (mit den übergebenen Angaben, sonst wird die Antwort an die Beschreibung

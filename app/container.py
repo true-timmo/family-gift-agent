@@ -58,7 +58,7 @@ class Container:
         self.relations = RelationService(db, persons, relations, resolver)
         guardians = Guardianship(persons, relations)
         self.wishes = WishService(db, resolver, wishes, notices, guardians)
-        self.questions = QuestionService(db, persons, wishes, messages, resolver, guardians, api_keys)
+        self.questions = QuestionService(db, persons, wishes, messages, resolver, guardians)
         self.login_codes = LoginCodeService(db, persons, codes, mail_limit, emails, self.notifier,
                                             settings.family_code)
         self.presence = Presence(persons, wishes, self.notifier)
@@ -76,5 +76,5 @@ class Container:
                                            self.api_keys, self.questions)
         self.agent = ChatAgent(llm_client or ChatAgent.client_for(settings.llm), settings.llm, self.tools,
                                self.chat_history, SystemPrompt(self.family, self.relations, self.admins),
-                               privacy=lambda: Pseudonymizer(self.family.persons()))
+                               privacy=lambda: Pseudonymizer(self.family.persons()), questions=self.questions)
         self.speech = Transcriber(speech_client or Transcriber.client_for(settings.llm), settings.llm.speech_models)

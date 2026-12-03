@@ -65,3 +65,11 @@ def message(m: Message, recipient: str) -> dict:
     return {"art": "antwort", "von": m.sender_name, "wunsch_id": m.wish_id, "wunsch": m.wish_title,
             "text": f"{m.sender_name} hat deine Rückfrage zu {about} beantwortet: „{m.text}“"
                     + (". Der Wunsch ist ergänzt." if not m.wish_deleted else "")}
+
+
+def notice(m: Message, recipient: str) -> str:
+    """Einmal-Nachricht als Chat-Nachricht in der App – bleibt im Verlauf, damit das Modell die Antwort zuordnen kann."""
+    text = f"📬 {message(m, recipient)['text']}"
+    if m.kind == MessageKind.QUESTION:
+        text += "\n\nAntworte einfach hier im Chat – ich ergänze dann den Wunsch und sage Bescheid."
+    return text

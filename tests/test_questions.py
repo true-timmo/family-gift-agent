@@ -1,4 +1,4 @@
-"""Rückfragen zu Wünschen: einmalig zugestellt über die eigene KI (MCP), Antwort ergänzt den Wunsch."""
+"""Rückfragen zu Wünschen: einmalig zugestellt in der App oder über die eigene KI (MCP), Antwort ergänzt den Wunsch."""
 import pytest
 
 from app.agent import presenter
@@ -29,7 +29,7 @@ def inbox(fam, who):
 def test_frage_und_antwort_je_einmal(fam):
     w = fam.add_wish("Mama", "Mama", "Tennistasche", beschreibung="für 2 Schläger")
     r = ask(fam, "Papa", w, "  Welche   Farbe hättest du gern? ")
-    assert r["gesendet_an"] == ["Mama"] and r["ohne_ki_zugang"] == ["Mama"]
+    assert r["gesendet_an"] == ["Mama"]
 
     [question] = fam.c.questions.take(fam.actor("Mama"))
     assert (question.sender_name, question.wish_id, question.text) == ("Papa", w, "Welche Farbe hättest du gern?")
@@ -101,7 +101,7 @@ def test_zustellung_per_mcp_bei_beliebigem_tool(fam):
     with TestClient(create_app(fam.c)) as http:
         mama = McpClient(http, issue_key(fam, "Mama"))
         papa = McpClient(http, issue_key(fam, "Papa"))
-        assert "ohne_ki_zugang" not in papa.call("rueckfrage_stellen", wunsch_id=w, frage="Welche Größe?")
+        assert papa.call("rueckfrage_stellen", wunsch_id=w, frage="Welche Größe?")["gesendet_an"] == ["Mama"]
 
         [note] = mama.call("ueber_mich")["nachrichten"]
         assert note["text"] == "Papa möchte zu „Tennistasche“ wissen: Welche Größe?"
@@ -113,3 +113,30 @@ def test_zustellung_per_mcp_bei_beliebigem_tool(fam):
         assert r["isError"]                                                    # auch an Fehlern
         assert r["structuredContent"]["nachrichten"][0]["text"] == \
             "Mama hat deine Rückfrage zu „Tennistasche“ beantwortet: „Groß“. Der Wunsch ist ergänzt."
+
+
+def test_zustellung_beim_oeffnen_der_app(fam):
+    w = fam.add_wish("Mama", "Mama", "Tennistasche")
+    ask(fam, "Papa", w, "Welche Größe?")
+    with TestClient(create_app(fam.c)) as http:
+        http.cookies.set("geschenke_session", fam.c.sessions.start(fam.person("Mama")))
+        [note] = http.get("/api/me").json()["verlauf"]
+        assert note["role"] == "assistant" and "📬 Papa möchte zu „Tennistasche“ wissen: Welche Größe?" in note["content"]
+        assert len(http.get("/api/me").json()["verlauf"]) == 1               # steht im Verlauf, kommt nicht doppelt
+        mama = McpClient(http, issue_key(fam, "Mama"))
+        assert "nachrichten" not in mama.call("ueber_mich")                   # schon in der App zugestellt
+
+
+def test_zustellung_bei_offener_app_vor_der_nachricht(fam):
+    from tests.test_agent import FakeLlm, agent_for, chunk, run
+    w = fam.add_wish("Mama", "Mama", "Tennistasche")
+    answer(fam, "Mama", w, "Papa", "Schwarz")
+    llm = FakeLlm([chunk("Gern!")])
+    events = run(agent_for(fam, llm), fam.actor("Papa"), "Danke")
+
+    assert events[0]["type"] == "notice" and "Mama hat deine Rückfrage" in events[0]["text"]
+    history = fam.c.chat_history.recent(fam.ids["Papa"])
+    assert [m["role"] for m in history] == ["assistant", "user", "assistant"]
+    sent = llm.requests[0]["messages"]
+    assert sent[-2]["role"] == "assistant" and "📬" in sent[-2]["content"]     # das Modell kennt die Nachricht
+    assert "Mama" not in sent[-2]["content"]                                  # … pseudonymisiert
