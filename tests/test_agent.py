@@ -155,3 +155,24 @@ def test_nach_den_tool_runden_muss_es_antworten(fam):
     events = run(agent_for(fam, llm), fam.actor("Mama"), "Was wünschen sich alle?")
     assert "".join(e["text"] for e in events if e["type"] == "text") == "Hier die Übersicht."
     assert [r["tool_choice"] for r in llm.requests] == ["auto"] * ChatAgent.MAX_TOOL_ROUNDS + ["none"]
+
+
+def test_erfundene_geheimtipps_werden_entfernt(fam):
+    """Kleine Modelle hängen „🤫 Tipp von …“ gern an eigene Wünsche – das darf nie durchkommen."""
+    fam.add_wish("Papa", "Papa", "Pfanne")
+    fam.call("Mama", "geheimtipp_eintragen", person="Lena", titel="Schal")
+    fam.add_wish("Lena", "Lena", "Buch")
+    llm = FakeLlm(
+        [chunk(tool_calls=[tool_call("wuensche_anzeigen", {"person": "Papa"})])],
+        [chunk("| **Pfanne** 🤫 Tipp "), chunk("von Mama | – |")],
+        [chunk(tool_calls=[tool_call("wuensche_anzeigen", {"person": "Lena"})])],
+        [chunk("| **Schal** 🤫 Tipp von Mama | – |\n| **Buch** 🤫 Tipp von Oma | – |")],
+    )
+    agent = agent_for(fam, llm)
+    events = run(agent, fam.actor("Papa"), "Meine Wünsche")
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "| **Pfanne** | – |"
+    assert "Tipp" not in fam.c.chat_history.recent(fam.ids["Papa"])[-1]["content"]
+
+    events = run(agent, fam.actor("Papa"), "Und Lena?")
+    assert "".join(e["text"] for e in events if e["type"] == "text") == \
+        "| **Schal** 🤫 Tipp von Mama | – |\n| **Buch** | – |"
