@@ -14,6 +14,7 @@ from . import presenter
 from .images import ChatImage
 from .privacy import Pseudonymizer
 from .prompts import SystemPrompt
+from .tips import TipGuard
 from .tools import ToolRegistry
 
 log = logging.getLogger("uvicorn.error")
@@ -128,6 +129,7 @@ class ChatAgent:
         model, fallbacks = self._models(with_image=image is not None)
 
         answer, failed = "", False
+        tips = TipGuard()            # „🤫 Tipp von …“ nur, wenn ein Tool-Ergebnis den Geheimtipp wirklich enthält
         for number in range(self.MAX_TOOL_ROUNDS + 1):
             # Letzte Runde ohne Tools: wer bis hierhin nur nachgeschlagen hat, muss jetzt antworten
             may_use_tools = number < self.MAX_TOOL_ROUNDS
@@ -135,7 +137,7 @@ class ChatAgent:
                 round_, unmasker = _Round(), privacy.stream()
                 try:
                     async for delta in self._stream(messages, round_, model, fallbacks, may_use_tools, think):
-                        if shown := unmasker.feed(delta):
+                        if shown := tips.feed(unmasker.feed(delta)):
                             answer += shown
                             yield {"type": "text", "text": shown}
                 except Exception as e:  # Netzwerk, Überlastung aller Modelle, ungültige Antwort …
@@ -144,7 +146,7 @@ class ChatAgent:
                                                     "Bitte gleich nochmal versuchen."}
                     failed = True
                     break
-                if rest := unmasker.flush():
+                if rest := tips.feed(unmasker.flush()) + tips.flush():
                     answer += rest
                     yield {"type": "text", "text": rest}
                 if not round_.empty:
@@ -161,6 +163,7 @@ class ChatAgent:
             messages.append(round_.assistant_message())
             for call in round_.calls.values():
                 result = self._tools.execute(actor, call.name, privacy.unmask(call.arguments))
+                tips.allow(result)
                 yield {"type": "tool", "name": call.name}
                 messages.append(call.result_message(result, privacy))
             if round_.content:
