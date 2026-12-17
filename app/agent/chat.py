@@ -11,6 +11,7 @@ from ..domain.models import Actor
 from ..services import QuestionService
 from ..storage import ChatRepository
 from . import presenter
+from .claims import claims_change
 from .images import ChatImage
 from .privacy import Pseudonymizer
 from .prompts import SystemPrompt
@@ -22,7 +23,7 @@ log = logging.getLogger("uvicorn.error")
 PHOTO_MARK = "📷"                 # steht im Verlauf statt des Fotos – gespeichert wird nur der Text
 PHOTO_ONLY = "(Foto ohne Text)"
 
-Event = dict   # {"type": "notice" | "text" | "tool" | "model" | "error" | "done", …} – so geht es per SSE an die Oberfläche
+Event = dict   # {"type": "notice" | "text" | "tool" | "model" | "reset" | "error" | "done", …} – so geht es per SSE an die Oberfläche
 
 
 @dataclass
@@ -37,6 +38,18 @@ class _ToolCall:
     def result_message(self, result: dict, privacy: Pseudonymizer) -> dict:
         return {"role": "tool", "tool_call_id": self.id,
                 "content": privacy.mask(json.dumps(result, ensure_ascii=False))}
+
+
+@dataclass
+class _Turn:
+    """Ergebnis einer Antwort: Text, ausgeführte Änderungs-Tools, Abbruch."""
+    answer: str = ""
+    failed: bool = False
+    actions: list[dict] = field(default_factory=list)
+
+    @property
+    def changed(self) -> bool:
+        return any("fehler" not in a for a in self.actions)
 
 
 @dataclass
@@ -77,6 +90,11 @@ class ChatAgent:
     MAX_TOKENS = 6000         # Nachdenken + Antwort; bezahlt wird nur, was wirklich anfällt
     REASONING_TOKENS = 2000   # Obergrenze fürs Nachdenken – sonst bleibt manchmal nichts für die Antwort übrig
     NO_ANSWER = "Darauf habe ich gerade keine Antwort gefunden. Magst du die Frage etwas anders oder kürzer stellen?"
+    # Geht ans Modell, wenn es eine Änderung bestätigt, ohne ein Tool dafür aufgerufen zu haben
+    CHECK = ("[Prüfung durch die App] Deine letzte Antwort klingt, als wäre etwas eingetragen, geändert, gelöscht oder "
+             "reserviert worden – dafür wurde in dieser Antwort aber kein Tool erfolgreich aufgerufen, es ist also NICHTS "
+             "gespeichert. War eine Änderung gewünscht, führe sie jetzt mit dem passenden Tool aus und sag danach kurz, "
+             "was erledigt ist. War nichts zu ändern (z.B. weil du nur etwas angezeigt oder erklärt hast), antworte nur: OK")
 
     def __init__(self, client: AsyncOpenAI, settings: LlmSettings, tools: ToolRegistry, history: ChatRepository,
                  system_prompt: SystemPrompt, privacy: Callable[[], Pseudonymizer],
@@ -110,7 +128,7 @@ class ChatAgent:
 
     async def reply(self, actor: Actor, text: str, image: ChatImage | None = None) -> AsyncIterator[Event]:
         """Verarbeitet eine Nachricht (optional mit Foto) und liefert Ereignisse: notice / text / tool / model /
-        error / done. Rückfragen, die seit dem Öffnen der App kamen, stehen vorneweg (notice) – vor der Nachricht.
+        reset / error / done. Rückfragen, die seit dem Öffnen der App kamen, stehen vorneweg (notice).
 
         Ans Modell geht aller Text pseudonymisiert (siehe privacy.py); Nutzer und Verlauf sehen Klartext.
         Ein Foto geht unverändert ans Modell, wird aber nirgends gespeichert.
@@ -123,13 +141,40 @@ class ChatAgent:
         if image:
             content = [{"type": "text", "text": f"{PHOTO_MARK} {content or PHOTO_ONLY}"}, image.content_part()]
         messages = [{"role": "system", "content": privacy.mask(system)},
-                    *({"role": m["role"], "content": privacy.mask(m["content"])} for m in self._history.recent(actor.id)),
+                    *self._history_messages(self._history.context(actor.id), privacy),
                     {"role": "user", "content": content}]
         self._history.add(actor.id, "user", f"{PHOTO_MARK} {text}".strip() if image else text)
         model, fallbacks = self._models(with_image=image is not None)
-
-        answer, failed = "", False
         tips = TipGuard()            # „🤫 Tipp von …“ nur, wenn ein Tool-Ergebnis den Geheimtipp wirklich enthält
+
+        turn = _Turn()
+        async for event in self._run(actor, messages, privacy, model, fallbacks, tips, turn):
+            yield event
+
+        # Bestätigt die Antwort eine Änderung, ohne dass ein Tool etwas geändert hat? Dann nachhaken.
+        if not turn.failed and not turn.changed and claims_change(turn.answer):
+            messages += [{"role": "assistant", "content": privacy.mask(turn.answer)},
+                         {"role": "user", "content": self.CHECK}]
+            check = _Turn()
+            events = [e async for e in self._run(actor, messages, privacy, model, fallbacks, tips, check)]
+            if check.failed or (not check.changed and check.answer.strip().strip(".!").upper() in ("", "OK")):
+                log.info("Nachprüfung (%s): nichts zu ändern", model)
+            else:
+                log.info("Nachprüfung (%s): Antwort ersetzt, Änderung ausgeführt: %s", model, check.changed)
+                yield {"type": "reset"}
+                for event in events:
+                    yield event
+                turn = _Turn(answer=check.answer, failed=False, actions=turn.actions + check.actions)
+
+        if turn.answer.strip():
+            self._history.add(actor.id, "assistant", turn.answer.strip(), turn.actions)
+        elif not turn.failed:
+            yield {"type": "error", "text": self.NO_ANSWER}
+        yield {"type": "done"}
+
+    async def _run(self, actor: Actor, messages: list[dict], privacy: Pseudonymizer, model: str,
+                   fallbacks: tuple[str, ...], tips: TipGuard, turn: "_Turn") -> AsyncIterator[Event]:
+        """Fragt das Modell, führt Tool-Aufrufe aus und fragt erneut – bis es antwortet. Ergebnis landet in `turn`."""
         for number in range(self.MAX_TOOL_ROUNDS + 1):
             # Letzte Runde ohne Tools: wer bis hierhin nur nachgeschlagen hat, muss jetzt antworten
             may_use_tools = number < self.MAX_TOOL_ROUNDS
@@ -138,43 +183,57 @@ class ChatAgent:
                 try:
                     async for delta in self._stream(messages, round_, model, fallbacks, may_use_tools, think):
                         if shown := tips.feed(unmasker.feed(delta)):
-                            answer += shown
+                            turn.answer += shown
                             yield {"type": "text", "text": shown}
                 except Exception as e:  # Netzwerk, Überlastung aller Modelle, ungültige Antwort …
                     log.warning("Sprachmodell nicht erreichbar (%s): %s", type(e).__name__, str(e)[:300])
                     yield {"type": "error", "text": f"Der Assistent ist gerade nicht erreichbar ({type(e).__name__}). "
                                                     "Bitte gleich nochmal versuchen."}
-                    failed = True
-                    break
+                    turn.failed = True
+                    return
                 if rest := tips.feed(unmasker.flush()) + tips.flush():
-                    answer += rest
+                    turn.answer += rest
                     yield {"type": "text", "text": rest}
                 if not round_.empty:
                     break
                 log.info("Leere Antwort von %s (finish=%s, Runde %d, nachdenken=%s)",
                          round_.model, round_.finish, number + 1, think)
-            if failed:
-                break
             if round_.model:
                 yield {"type": "model", "model": round_.model}
             if not round_.calls:
-                break
+                return
 
             messages.append(round_.assistant_message())
             for call in round_.calls.values():
-                result = self._tools.execute(actor, call.name, privacy.unmask(call.arguments))
+                arguments = privacy.unmask(call.arguments)
+                result = self._tools.execute(actor, call.name, arguments)
+                error = result.get("fehler") if isinstance(result, dict) else None
+                log.info("Tool %s: %s", call.name, "Fehler" if error else "ok")
+                if self._tools.changes(call.name):
+                    turn.actions.append({"tool": call.name, "argumente": arguments, **({"fehler": error} if error else {})})
                 tips.allow(result)
                 yield {"type": "tool", "name": call.name}
                 messages.append(call.result_message(result, privacy))
             if round_.content:
-                answer += "\n\n"
+                turn.answer += "\n\n"
                 yield {"type": "text", "text": "\n\n"}
 
-        if answer.strip():
-            self._history.add(actor.id, "assistant", answer.strip())
-        elif not failed:
-            yield {"type": "error", "text": self.NO_ANSWER}
-        yield {"type": "done"}
+    @staticmethod
+    def _history_messages(history: list[dict], privacy: Pseudonymizer) -> list[dict]:
+        """Verlauf fürs Modell. Zu Antworten mit Aktionen stehen die Tool-Aufrufe davor – so wie sie damals liefen."""
+        messages = []
+        for i, m in enumerate(history):
+            if m["role"] == "assistant" and m["actions"]:
+                calls = [{"id": f"verlauf_{i}_{n}", "type": "function",
+                          "function": {"name": a["tool"], "arguments": privacy.mask(a["argumente"])}}
+                         for n, a in enumerate(m["actions"])]
+                messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+                messages += [{"role": "tool", "tool_call_id": call["id"],
+                              "content": privacy.mask(json.dumps({"fehler": a["fehler"]} if "fehler" in a else {"ok": True},
+                                                                 ensure_ascii=False))}
+                             for call, a in zip(calls, m["actions"])]
+            messages.append({"role": m["role"], "content": privacy.mask(m["content"])})
+        return messages
 
     def _models(self, with_image: bool) -> tuple[str, tuple[str, ...]]:
         """Hauptmodell und Ausweichmodelle – mit Foto die VISION_MODELS, falls eingestellt."""

@@ -176,3 +176,66 @@ def test_erfundene_geheimtipps_werden_entfernt(fam):
     events = run(agent, fam.actor("Papa"), "Und Lena?")
     assert "".join(e["text"] for e in events if e["type"] == "text") == \
         "| **Schal** 🤫 Tipp von Mama | – |\n| **Buch** | – |"
+
+
+def texts(events):
+    return "".join(e["text"] for e in events if e["type"] == "text")
+
+
+def test_behauptete_aenderung_ohne_tool_wird_nachgeholt(fam):
+    """„Ich habe … eingetragen“ ohne Tool-Aufruf: Die App hakt nach, das Modell trägt ein, die Antwort wird ersetzt."""
+    llm = FakeLlm(
+        [chunk("Ich habe die Pfanne eingetragen. ✅")],
+        [chunk(tool_calls=[tool_call("wunsch_hinzufuegen", {"person": "Papa", "titel": "Pfanne"})])],
+        [chunk("Jetzt ist die Pfanne wirklich auf deiner Liste.")],
+    )
+    events = run(agent_for(fam, llm), fam.actor("Papa"), "Ich wünsche mir eine Pfanne")
+
+    assert fam.titles("Mama", "Papa") == ["Pfanne"]
+    reset = events.index({"type": "reset"})
+    assert texts(events[reset:]) == "Jetzt ist die Pfanne wirklich auf deiner Liste."
+    assert any("[Prüfung durch die App]" in str(m["content"]) for m in llm.requests[1]["messages"])
+    assert fam.c.chat_history.recent(fam.ids["Papa"])[-1]["content"] == "Jetzt ist die Pfanne wirklich auf deiner Liste."
+
+
+def test_nachpruefung_ohne_aenderungsbedarf_laesst_antwort_stehen(fam):
+    llm = FakeLlm([chunk("Die Wünsche sind gespeichert und sicher.")], [chunk("OK")])
+    events = run(agent_for(fam, llm), fam.actor("Papa"), "Ist alles sicher gespeichert?")
+
+    assert {"type": "reset"} not in events
+    assert texts(events) == "Die Wünsche sind gespeichert und sicher."
+    assert len(llm.requests) == 2
+
+
+def test_keine_nachpruefung_wenn_wirklich_geaendert(fam):
+    llm = FakeLlm(
+        [chunk(tool_calls=[tool_call("wunsch_hinzufuegen", {"person": "Papa", "titel": "Pfanne"})])],
+        [chunk("Ich habe die Pfanne eingetragen.")],
+    )
+    run(agent_for(fam, llm), fam.actor("Papa"), "Ich wünsche mir eine Pfanne")
+    assert len(llm.requests) == 2
+
+
+def test_aktionen_stehen_im_verlauf_fuers_modell(fam):
+    """Das Modell sieht beim nächsten Mal, welche Tools damals wirklich liefen – nicht nur den Text."""
+    llm = FakeLlm(
+        [chunk(tool_calls=[tool_call("wuensche_anzeigen", {"person": "Papa"}, id="a"),
+                           tool_call("wunsch_hinzufuegen", {"person": "Papa", "titel": "Pfanne"}, index=1, id="b")])],
+        [chunk("Ich habe die Pfanne eingetragen.")],
+        [chunk("Gern!")],
+    )
+    agent = agent_for(fam, llm)
+    run(agent, fam.actor("Papa"), "Ich wünsche mir eine Pfanne")
+    run(agent, fam.actor("Papa"), "Danke")
+
+    history = llm.requests[2]["messages"][1:-1]
+    assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant"]
+    call = history[1]["tool_calls"][0]["function"]
+    assert call["name"] == "wunsch_hinzufuegen"           # nur Änderungen, kein Nachschlagen
+    assert "Papa" not in call["arguments"] and "Pfanne" in call["arguments"]   # Namen auch hier pseudonymisiert
+    assert history[2]["content"] == '{"ok": true}'
+    assert history[3]["content"] == "Ich habe die Pfanne eingetragen."
+    # Die Oberfläche sieht davon nichts
+    assert fam.c.chat_history.recent(fam.ids["Papa"])[:2] == [
+        {"role": "user", "content": "Ich wünsche mir eine Pfanne"},
+        {"role": "assistant", "content": "Ich habe die Pfanne eingetragen."}]

@@ -153,6 +153,7 @@ class Database:
         ("persons", "last_seen_at", "INTEGER"),                 # zuletzt in der App oder per KI-Zugang aktiv
         ("persons", "nudged_at", "INTEGER"),                    # letzte „Schau mal wieder vorbei“-Mail
         ("persons", "birthday", "TEXT"),                        # Geburtstag als „MM-TT“, bewusst ohne Jahr
+        ("chat_messages", "actions", "TEXT"),                   # JSON: Änderungs-Tools, die zu dieser Antwort liefen
     )
     # Füllt neue Spalten in bestehenden Datenbanken sinnvoll vor
     _BACKFILL = {

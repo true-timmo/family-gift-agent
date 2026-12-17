@@ -43,6 +43,7 @@ export type ChatEvent =
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
   | { type: "model"; model: string }
+  | { type: "reset" } // Antwort wird ersetzt (die App hat nachgeprüft und korrigiert)
   | { type: "error"; text: string }
   | { type: "done" };
 
