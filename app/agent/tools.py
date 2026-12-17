@@ -39,6 +39,7 @@ class Tool(ABC):
     description: ClassVar[str]
     parameters: ClassVar[dict[str, dict]] = {}
     required: ClassVar[tuple[str, ...]] = ()
+    changes: ClassVar[bool] = True      # False = schlägt nur nach; ändert nichts
 
     def schema(self) -> dict:
         """Beschreibung im OpenAI-Format (OpenRouter ist dazu kompatibel)."""
@@ -64,6 +65,7 @@ class WishTool(Tool, ABC):
 
 class ListPersons(Tool):
     name = "personen_auflisten"
+    changes = False
     description = "Listet alle Familienmitglieder mit Status: registriert, eingeladen oder offen."
 
     def __init__(self, family: FamilyService):
@@ -135,6 +137,7 @@ class BoughtMyself(WishTool):
 
 class ShowWishes(WishTool):
     name = "wuensche_anzeigen"
+    changes = False
     description = "Zeigt die Wunschliste einer Person mit Status (offen / von dir reserviert / besorgt <Name>)."
     parameters = _PERSON
     required = ("person",)
@@ -181,6 +184,7 @@ class Unreserve(WishTool):
 
 class MyReservations(WishTool):
     name = "meine_reservierungen"
+    changes = False
     description = "Listet alle Geschenke, die die anfragende Person besorgen will."
 
     def run(self, actor: Actor, args: dict) -> dict:
@@ -239,6 +243,7 @@ class RemoveRelation(RelationTool):
 
 class ShowRelatives(RelationTool):
     name = "verwandtschaft_anzeigen"
+    changes = False
     description = "Zeigt alle bekannten Verwandten einer Person und wie sie zu ihr stehen."
     parameters = _PERSON
     required = ("person",)
@@ -265,6 +270,7 @@ class ContactAdmin(Tool):
 
 class AboutMe(RelationTool):
     name = "ueber_mich"
+    changes = False
     description = "Zeigt, in wessen Namen gehandelt wird (angemeldete Person), ob sie Admin ist und ihre Verwandten."
     parameters = {}
     required = ()
@@ -330,6 +336,7 @@ class SetBirthday(BirthdayTool):
 
 class ShowBirthdays(BirthdayTool):
     name = "geburtstage_anzeigen"
+    changes = False
     description = ("Zeigt, wer wann Geburtstag hat (Tag und Monat), der nächste zuerst, mit „in_tagen“ (0 = heute). "
                    "Wer fehlt, hat seinen Geburtstag nicht verraten.")
 
@@ -400,6 +407,11 @@ class ToolRegistry:
 
     def schemas(self) -> list[dict]:
         return [tool.schema() for tool in self._tools.values()]
+
+    def changes(self, name: str) -> bool:
+        """Ändert dieses Tool etwas (Wunsch, Reservierung, Mail …)? Unbekannte Tools zählen als ändernd."""
+        tool = self._tools.get(name)
+        return tool.changes if tool else True
 
     def execute(self, actor: Actor, name: str, raw_args: str) -> dict:
         """Gibt immer ein JSON-fähiges Ergebnis zurück – Fehler als {"fehler": …}, damit das Modell sie erklärt."""

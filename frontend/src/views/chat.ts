@@ -254,6 +254,7 @@ export class ChatView extends View<ChatState> {
         if (ev.type === "text") reply.text += ev.text;
         else if (ev.type === "tool") tools.add(TOOL_LABELS[ev.name] ?? ev.name);
         else if (ev.type === "model") model = ev.model.split("/").pop() ?? "";
+        else if (ev.type === "reset") { reply.text = ""; tools.clear(); }
         else if (ev.type === "error") Object.assign(reply, { role: "error", text: ev.text });
         show();
       }
